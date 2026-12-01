@@ -1,3 +1,4 @@
+//nolint:piilint // A live ARIN run for Cloudflare, whose registry contacts are the company's role accounts; the walk follows its real domain.
 package arin
 
 import (
