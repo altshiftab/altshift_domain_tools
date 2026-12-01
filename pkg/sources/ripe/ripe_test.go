@@ -91,18 +91,18 @@ func TestPersonsChecksTheEmailDomain(t *testing.T) {
 		asked = request.URL.Query()
 		writer.Header().Set("Content-Type", "application/json")
 		body := `{"result":{"numFound":4,"docs":[` +
-			person("AA1-RIPE", "At The Domain", "someone@example.com") + "," +
-			person("BB2-RIPE", "At A Subdomain", "ops@mail.example.com") + "," +
+			person("AA1-RIPE", "At The Domain", "someone@example.test") + "," +
+			person("BB2-RIPE", "At A Subdomain", "ops@mail.example.test") + "," +
 			// The live case: matched the domain elsewhere in the object, not in its address.
 			person("CC3-RIPE", "Mentions It", "someone@unrelated.test") + "," +
-			person("DD4-RIPE", "Ends The Same Way", "someone@notexample.com") +
+			person("DD4-RIPE", "Ends The Same Way", "someone@notexample.test") +
 			`]}}`
 		if _, err := fmt.Fprint(writer, body); err != nil {
 			t.Errorf("could not write: %v", err)
 		}
 	})
 
-	persons, err := client.Persons(t.Context(), "example.com")
+	persons, err := client.Persons(t.Context(), "example.test")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

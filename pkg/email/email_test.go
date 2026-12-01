@@ -24,8 +24,8 @@ func TestAtDomain(t *testing.T) {
 			// than a HasSuffix at each call site: it ends with the domain and belongs to somebody
 			// else entirely.
 			name:    "a domain that merely ends the same way",
-			address: "ops@notexample.com",
-			domain:  "example.com",
+			address: "ops@notexample.test",
+			domain:  "example.test",
 			expect:  false,
 		},
 		{name: "another domain", address: "ops@example.net", domain: "example.com", expect: false},
