@@ -15,11 +15,14 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/altshiftab/utils_go/pkg/cli/argument_parser"
+	altshiftErrorLogger "github.com/altshiftab/utils_go/pkg/log/error_logger"
 )
 
 // programName is what the usage message and the error prefixes call this.
@@ -82,7 +85,16 @@ func emitLines(lines []string) error {
 	return nil
 }
 
+// newLogger is where the library's warnings and errors go: text on stderr, read in a terminal, with
+// the error a line carries in its context (altshiftContext.WithError) written out. slog's default
+// handler ignores the context, so those lines said that something failed but not what.
+func newLogger(writer io.Writer) *slog.Logger {
+	return altshiftErrorLogger.New(slog.NewTextHandler(writer, nil)).Logger
+}
+
 func main() {
+	slog.SetDefault(newLogger(os.Stderr))
+
 	subcommands := []*command{newSubdomainsCommand(), newRelatedCommand(), newRangesCommand()}
 
 	parsers := make([]argument_parser.Subparser, 0, len(subcommands))

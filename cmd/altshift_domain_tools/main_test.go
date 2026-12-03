@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/altshiftab/utils_go/pkg/cli/argument_parser"
+	altshiftContext "github.com/altshiftab/utils_go/pkg/context"
 )
 
 // commands is every subcommand the program declares, built fresh so a test cannot see another's
@@ -189,5 +194,56 @@ func TestReadKey(t *testing.T) {
 	// one meant it.
 	if _, err := readKey(filepath.Join(t.TempDir(), "absent"), "ADT_TEST_KEY_UNSET"); err == nil {
 		t.Error("expected a missing key file to be an error")
+	}
+}
+
+// errQueryFailed stands in for what a source answers when a lookup fails.
+var errQueryFailed = errors.New("rdap: 503 Service Unavailable")
+
+// TestNewLoggerWritesTheError holds what the program's logger is for: a line whose error is in its
+// context, as the library logs them, says what failed, where slog's default handler would drop it.
+func TestNewLoggerWritesTheError(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		err   error
+		wants []string
+	}{
+		{
+			name:  "an error in the context",
+			err:   fmt.Errorf("query registry: %w", errQueryFailed),
+			wants: []string{"An error occurred when querying a registry.", "error.message=", "rdap: 503 Service Unavailable"},
+		},
+		{
+			name:  "no error",
+			wants: []string{"An error occurred when querying a registry."},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buffer bytes.Buffer
+
+			ctx := context.Background()
+			if testCase.err != nil {
+				ctx = altshiftContext.WithError(ctx, testCase.err)
+			}
+
+			newLogger(&buffer).ErrorContext(ctx, "An error occurred when querying a registry.")
+
+			line := buffer.String()
+			for _, want := range testCase.wants {
+				if !strings.Contains(line, want) {
+					t.Errorf("%s: the line %q has no %q", testCase.name, line, want)
+				}
+			}
+
+			if testCase.err == nil && strings.Contains(line, "error.") {
+				t.Errorf("%s: the line %q names an error that was not given", testCase.name, line)
+			}
+		})
 	}
 }
