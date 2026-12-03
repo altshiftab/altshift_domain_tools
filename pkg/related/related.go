@@ -670,7 +670,7 @@ func (finder *Finder) ReverseWhoisOrganization(
 			ctx,
 			"The name guessed from the domain is not worth searching on, so no organisation search was made.",
 			slog.String("domain", domainName),
-			slog.String("organization", organizationName),
+			slog.Group("organization", slog.String("name", organizationName)),
 			slog.String("reason", err.Error()),
 		)
 

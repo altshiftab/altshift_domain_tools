@@ -399,7 +399,8 @@ func (finder *Finder) Find(ctx context.Context, domain string) ([]*Range, error)
 		slog.ErrorContext(
 			altshiftContext.WithError(ctx, altshiftErrors.New(fmt.Errorf("%s ranges: %w", name, err), domain)),
 			"An error occurred when querying a registry.",
-			slog.String("registry", name),
+			// Not "registry": ECS keeps that name for the Windows registry, as an object.
+			slog.Group("network_range", slog.String("source", name)),
 		)
 	}
 
