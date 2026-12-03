@@ -1,5 +1,5 @@
-github.com/altshiftab/utils_go v1.145.3 h1:WXPndPk0MvJR13a4Jbju8jtCZn4bTclMSqsMh+vtX4U=
-github.com/altshiftab/utils_go v1.145.3/go.mod h1:lNBqVAWMIhIISNz0pOQnsqRsCPg6S50Q62GH6slGBOk=
+github.com/altshiftab/utils_go v1.146.0 h1:4TgC3UPXvdSQVID13IYxP2CWV2UeRyyj1NhuUnbyR40=
+github.com/altshiftab/utils_go v1.146.0/go.mod h1:lNBqVAWMIhIISNz0pOQnsqRsCPg6S50Q62GH6slGBOk=
 github.com/miekg/dns v1.1.74 h1:L8cDl5Wp6b/17P0GWzWj1kikjJZ1iGhoqSwcxpM1Vok=
 github.com/miekg/dns v1.1.74/go.mod h1:ZUqmJcMPWPy+rZbk6jrZnjjQKlVG6rWqurbnm1tD50w=
 golang.org/x/net v0.63.0 h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=
