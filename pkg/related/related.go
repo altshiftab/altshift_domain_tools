@@ -686,7 +686,16 @@ func (finder *Finder) ReverseWhoisOrganization(
 	// The company form and the words every company shares are dropped, both because what is left is
 	// the fairer thing to judge and because the shorter term matches strictly more: the search is a
 	// substring one, so "Kivra" finds "Kivra AB" and whatever else the record spells differently.
-	distinctive := organization.Distinctive(organizationName)
+	//
+	// The registry's name keeps its shared words, and loses only its form. It is the party's name as
+	// registered rather than a guess at it or a name someone typed, and "Bonnier Group Aktiebolag"
+	// searched for as "Bonnier" would find every company with Bonnier in its name; as "Bonnier
+	// Group", it finds the name however another registry spells the form. It is still judged by what
+	// distinguishes it, so a name of nothing but shared words is still dropped.
+	term := organization.Distinctive(organizationName)
+	if fromRegistry {
+		term = organization.WithoutCompanyForm(organizationName)
+	}
 
 	if err := organization.Check(organizationName); err != nil {
 		if provided {
@@ -717,13 +726,13 @@ func (finder *Finder) ReverseWhoisOrganization(
 	pivots := []*pivot{
 		{
 			field:      whoisxml.FieldRegistrantOrganization,
-			term:       distinctive,
+			term:       term,
 			method:     MethodReverseWhoisOrganization,
 			confidence: ReverseWhoisOrganizationConfidence,
 		},
 		{
 			field:      whoisxml.FieldRegistrantName,
-			term:       distinctive,
+			term:       term,
 			method:     MethodReverseWhoisOrganization,
 			confidence: ReverseWhoisOrganizationConfidence,
 		},

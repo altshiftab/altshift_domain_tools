@@ -51,6 +51,14 @@ const DefaultNameServerConcurrency = 16
 //
 // Matched as substrings rather than suffixes, the providers numbering their hosts into the domain
 // itself -- ns-1531.awsdns-63.org is one of a great many awsdns names sharing no suffix.
+//
+// The Swedish hosts are the second half: what a domain under .se is most often served from, and so
+// what two of the domains the registry lists under one holder most often have in common whether or
+// not anything else does. Each was previewed the same way and counted at the ceiling, or in the
+// thousands in Ballou's case, on the hosts its customers are given. They carry a leading dot where
+// the bare name would also be the end of someone else's: ns1.someone.com is not One.com's, and
+// ns1.airports.se is not Ports'. Binero is absent on the same evidence: its customers' hosts
+// previewed in the hundreds.
 var sharedNameServerMarkers = []string{
 	"akam.net",
 	"akamaidns",
@@ -66,6 +74,17 @@ var sharedNameServerMarkers = []string{
 	"registrar-servers.com",
 	"ultradns",
 	"worldnic.com",
+
+	".ballou.se",       // Ballou
+	".dipcon.com",      // Ports Group
+	".inleed.net",      // Inleed
+	".loopia.se",       // Loopia
+	".loopiagroup.com", // Loopia Group, Crystone among its brands
+	".namesystem.se",   // GleSYS
+	".one.com",         // One.com
+	".ports.se",        // Ports Group
+	".simply.com",      // Simply.com
+	".websupport.sk",   // Websupport
 }
 
 // nameServerResolver is the configured resolver, or the standard library's where none was set.

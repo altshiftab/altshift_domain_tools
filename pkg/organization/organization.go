@@ -103,36 +103,114 @@ func significant(name string) int {
 	return count
 }
 
-// Distinctive is the part of a name that says which party it is.
-//
-// It is the name with its company form and its shared words removed -- "Nordic Snipe Group AB"
-// becomes "Nordic Snipe" -- which is both a better search term and a fairer thing to judge. Better,
-// because the search matches a substring and the shorter term matches every record the longer one
-// does and the records that spell the rest differently besides. Fairer, because what is left is
-// what the name actually contributes.
-func Distinctive(name string) string {
-	words := strings.FieldsFunc(name, separator)
+// word is one word of a name, where it sits in the name as written, and what it is looked up by.
+type word struct {
+	start  int
+	end    int
+	lookup string
+}
 
-	kept := make([]string, 0, len(words))
-	for _, word := range words {
-		lookup := key(word)
-		if lookup == "" {
+// words divides a name into its words, keeping where each one sits so that a part of the name can
+// be cut out of it as written rather than put back together.
+func words(name string) []*word {
+	found := make([]*word, 0)
+
+	start := -1
+	for index, value := range name {
+		if separator(value) {
+			if start >= 0 {
+				found = append(found, &word{start: start, end: index, lookup: key(name[start:index])})
+				start = -1
+			}
+
 			continue
 		}
 
-		if _, ok := legalForms[lookup]; ok {
-			continue
+		if start < 0 {
+			start = index
 		}
-		if _, ok := genericWords[lookup]; ok {
-			continue
-		}
-
-		// Trimmed of the punctuation a word ends on, the term being matched against a record rather
-		// than read.
-		kept = append(kept, strings.Trim(word, ".,;:"))
+	}
+	if start >= 0 {
+		found = append(found, &word{start: start, end: len(name), lookup: key(name[start:])})
 	}
 
-	return strings.Join(kept, " ")
+	return found
+}
+
+// trimmed is the name with the words drop selects taken off its two ends, and never from between
+// them, along with whatever is no word at all -- an ampersand, a dash. What is left is cut out of the
+// name as written, so it is a part of the name exactly: the search is a substring one, and a term
+// that is not a substring of the party's name -- "True Scandinavia", put together from "True
+// Software Scandinavia AB" -- matches nothing the party registered.
+func trimmed(name string, drop func(string) bool) string {
+	found := words(name)
+
+	dropped := func(candidate *word) bool {
+		return candidate == nil || candidate.lookup == "" || drop(candidate.lookup)
+	}
+
+	first, last := 0, len(found)
+	for first < last && dropped(found[first]) {
+		first++
+	}
+	for last > first && dropped(found[last-1]) {
+		last--
+	}
+
+	if first == last {
+		return ""
+	}
+
+	head, tail := found[first], found[last-1]
+	if head == nil || tail == nil {
+		return ""
+	}
+
+	// Trimmed of the punctuation the ends carry, the term being matched against a record rather than
+	// read; the punctuation between the words is the name's and stays.
+	return strings.Trim(name[head.start:tail.end], ".,;:")
+}
+
+// legalForm reports whether a word, as key() reduces it, is a company form.
+func legalForm(lookup string) bool {
+	_, ok := legalForms[lookup]
+
+	return ok
+}
+
+// shared reports whether a word, as key() reduces it, is a company form or a word many companies
+// share.
+func shared(lookup string) bool {
+	_, ok := genericWords[lookup]
+
+	return ok || legalForm(lookup)
+}
+
+// Distinctive is the part of a name that says which party it is.
+//
+// It is the name with its company form and its shared words taken off its ends -- "Nordic Snipe
+// Group AB" becomes "Nordic Snipe" -- which is both a better search term and a fairer thing to
+// judge. Better, because the search matches a substring and the shorter term matches every record
+// the longer one does and the records that spell the rest differently besides. Fairer, because what
+// is left is what the name actually contributes.
+//
+// Only off its ends: a shared word between two others is part of what the name is, and taking it out
+// would leave a term the name does not contain. "True Software Scandinavia AB" is "True Software
+// Scandinavia".
+func Distinctive(name string) string {
+	return trimmed(name, shared)
+}
+
+// WithoutCompanyForm is the name with only its company form taken off its ends: "Bonnier Group
+// Aktiebolag" is "Bonnier Group", and "AB Volvo" is "Volvo".
+//
+// It is for a name a registry gave rather than one someone typed or guessed. That is the party's
+// name as registered, and taking the shared words off it as well would search for more than the
+// party -- "Bonnier" finds every company with Bonnier in its name. The company form goes all the
+// same, because another registry may spell it differently: the .se registry writes "Aktiebolag" out
+// where a .com record says "AB", and the name without either matches both.
+func WithoutCompanyForm(name string) string {
+	return trimmed(name, legalForm)
 }
 
 // Check reports whether the name is worth searching on, and says why where it is not.

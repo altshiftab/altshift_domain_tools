@@ -161,6 +161,44 @@ func TestCorroborateRaisesWhatTwoThingsAgreeOn(t *testing.T) {
 	}
 }
 
+// TestShared holds which hosts serve everybody: each provider on the hosts its customers are given,
+// and not the hosts of a party whose name merely ends the same way.
+func TestShared(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name       string
+		nameServer string
+		expected   bool
+	}{
+		{name: "an international provider", nameServer: "ns-1531.awsdns-63.org", expected: true},
+		{name: "Ballou", nameServer: "ns1.ballou.se", expected: true},
+		{name: "Ports Group's own name", nameServer: "dns02.ports.se", expected: true},
+		{name: "Ports Group's other name", nameServer: "dns01.dipcon.com", expected: true},
+		{name: "Inleed", nameServer: "ns1.inleed.net", expected: true},
+		{name: "Loopia", nameServer: "ns1.loopia.se", expected: true},
+		{name: "Loopia Group", nameServer: "ns1.loopiagroup.com", expected: true},
+		{name: "GleSYS", nameServer: "ns1.namesystem.se", expected: true},
+		{name: "One.com", nameServer: "ns01.one.com", expected: true},
+		{name: "Simply.com", nameServer: "ns1.simply.com", expected: true},
+		{name: "Websupport", nameServer: "ns1.websupport.sk", expected: true},
+		{name: "a party's own", nameServer: "ns1.example.se", expected: false},
+		{name: "a name ending as One.com's does", nameServer: "ns1.someone.com", expected: false},
+		{name: "a name ending as Ports' does", nameServer: "ns1.airports.se", expected: false},
+		{name: "a host counted in the hundreds", nameServer: "ns1.binero.se", expected: false},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := shared(testCase.nameServer); got != testCase.expected {
+				t.Errorf("%s: expected %t for %s, got %t", testCase.name, testCase.expected, testCase.nameServer, got)
+			}
+		})
+	}
+}
+
 // TestNameServerSet holds what makes a set worth comparing at all.
 func TestNameServerSet(t *testing.T) {
 	t.Parallel()

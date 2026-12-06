@@ -184,19 +184,24 @@ Two gates stand in for the check that cannot be made. The name is judged before 
 `pkg/organization` strips the company form and the words every company shares, and rejects what is
 left if it is under `organization.MinimumLength` letters or is nothing but those shared words --
 `Data Group AB` identifies nobody, and `Kivra AB` is searched for as `Kivra`, the shorter substring
-matching strictly more. The count is judged before it is bought, against
+matching strictly more. They are stripped from the ends of the name only, never from between other
+words, so that what is searched for is a part of the name as written: `True Software Scandinavia AB`
+is `True Software Scandinavia`, where taking the shared word out of the middle would leave a term
+the party's name does not contain. The count is judged before it is bought, against
 `DefaultReverseWhoisOrganizationMatchLimit`, which sits far below the address search's because a
 name matches far more loosely: a portfolio is seventeen domains, or a few hundred; a term matching
 thousands has matched the language rather than the company.
 
 An organisation name of `""` is, for a domain under .se or .nu, the name the registry gives its
-holder -- `Bonnier Group Aktiebolag` for `bonnier.se`, searched for as `Bonnier` -- and otherwise
+holder -- `Bonnier Group Aktiebolag` for `bonnier.se` -- and otherwise
 guessed from the domain's own label, which is what most parties are registered under. The guess is
 also what a domain the registry names no holder of gets, a private person's, and what a run gets
 where the registry cannot be asked: the name is a better start than the guess, not a condition of
-the search. A name found either way that fails the name gate is dropped with a warning; a name the
-caller named and that fails it is an error, the caller having asked for something that cannot be
-done.
+the search. The registry's name loses only its company form, keeping its shared words: it is the
+party's name as registered, and `Bonnier Group` finds that name however another registry spells the
+form, where `Bonnier` would find every company with the word in its name. A name found either way
+that fails the name gate is dropped with a warning; a name the caller named and that fails it is an
+error, the caller having asked for something that cannot be done.
 
 ### The registry's own record
 
@@ -248,9 +253,12 @@ a domain with no delegation is one this has nothing to say about, not one shown 
 
 A set belonging to a large provider is discarded outright, because it identifies nobody: Cloud DNS
 hands each zone one of a few dozen fixed sets between millions of zones, so two zones carrying the
-same four names have been shown to share nothing. That is conservative on purpose, and it costs
-real matches -- a party whose own DNS is on such a provider gets no corroboration for the domains
-that genuinely sit beside it.
+same four names have been shown to share nothing. The largest Swedish hosts are on the same list --
+Loopia, One.com, GleSYS and their peers, each counted by a free preview at thousands of domains or
+more -- because the domains the .se registry lists under one holder are most often served by one of
+them, related or not: two domains on Loopia's nameservers have in common that they chose Sweden's
+largest host. That is conservative on purpose, and it costs real matches -- a party whose own DNS
+is on such a provider gets no corroboration for the domains that genuinely sit beside it.
 
 On `kivra.com` the split is the useful one: the nineteen domains its brand-protection registrar
 holds -- the country registrations and the typo defensives alike -- rise to 4, and the three that

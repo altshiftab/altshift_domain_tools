@@ -424,6 +424,25 @@ func TestReverseWhoisOrganizationTakesTheRegistrysName(t *testing.T) {
 			expectRegistryRequests: 1,
 		},
 		{
+			// The shared word stays: as "Example", the search would find every company with the
+			// word in its name. Only the form goes, which another registry may spell as "AB".
+			name:                   "a registered name keeps all but its company form",
+			domain:                 "exempel.se",
+			registryOrganization:   "Example Group Aktiebolag",
+			counts:                 map[string]int{"Example Group": 2},
+			expectPurchases:        2,
+			expectRegistryRequests: 1,
+		},
+		{
+			// Shortened only from its ends, so that what is searched for is a part of the name.
+			name:                   "a name the caller gives keeps a shared word between two others",
+			domain:                 "exempel.se",
+			organization:           "True Software Scandinavia AB",
+			counts:                 map[string]int{"True Software Scandinavia": 1},
+			expectPurchases:        2,
+			expectRegistryRequests: 0,
+		},
+		{
 			// A person is published without a name, so the label is all there is.
 			name:                   "a person's domain falls back to the label",
 			domain:                 "privat.se",

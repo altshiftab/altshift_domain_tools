@@ -2,6 +2,7 @@ package organization_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/altshiftab/altshift_domain_tools/pkg/organization"
@@ -34,14 +35,74 @@ func TestDistinctive(t *testing.T) {
 			expected: "SAS",
 		},
 		{name: "surrounding space is not a word", given: "  Kivra   AB  ", expected: "Kivra"},
+		{
+			// Taking it out would leave "True Scandinavia", which the party's name does not contain
+			// and a substring search would not find it by.
+			name:     "a shared word between two others stays",
+			given:    "True Software Scandinavia AB",
+			expected: "True Software Scandinavia",
+		},
+		{name: "shared words go from the front as well", given: "Group Data Kivra Services AB", expected: "Kivra"},
+		{name: "what is no word at all goes from the ends", given: "Example & Co AB", expected: "Example"},
+		{name: "and stays between words", given: "Johnson & Johnson Services Inc.", expected: "Johnson & Johnson"},
+		{name: "punctuation between words stays", given: "Example (Sweden) Holding AB", expected: "Example (Sweden)"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := organization.Distinctive(testCase.given); got != testCase.expected {
-				t.Errorf("expected %q, got %q", testCase.expected, got)
+			got := organization.Distinctive(testCase.given)
+			if got != testCase.expected {
+				t.Errorf("%s: expected %q, got %q", testCase.name, testCase.expected, got)
+			}
+
+			// Whatever it is, it is a part of the name as written, which is what a substring search
+			// needs it to be.
+			if !strings.Contains(testCase.given, got) {
+				t.Errorf("%s: %q is not a part of %q", testCase.name, got, testCase.given)
+			}
+		})
+	}
+}
+
+// TestWithoutCompanyForm holds what a registry's name is searched for as: itself, without the
+// company form another registry may spell differently, and with every other word kept.
+func TestWithoutCompanyForm(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		given    string
+		expected string
+	}{
+		{name: "the form is dropped and a shared word kept", given: "Bonnier Group Aktiebolag", expected: "Bonnier Group"},
+		{name: "a shared word in the middle stays", given: "True Software Scandinavia AB", expected: "True Software Scandinavia"},
+		{name: "every form at the end goes", given: "Telia Company AB", expected: "Telia"},
+		{name: "a form at the front goes", given: "AB Volvo", expected: "Volvo"},
+		{name: "case is the registry's", given: "VOLVO PERSONVAGNAR AB", expected: "VOLVO PERSONVAGNAR"},
+		{
+			// The registry writes the names it holds with a space after them.
+			name:     "a name without a form loses only its space",
+			given:    "Stiftelsen för internetinfrastruktur ",
+			expected: "Stiftelsen för internetinfrastruktur",
+		},
+		{name: "shared words alone are kept", given: "Data Group AB", expected: "Data Group"},
+		{name: "however the form is punctuated", given: "Google, Inc.", expected: "Google"},
+		{name: "a name that is only a form leaves nothing", given: "AB", expected: ""},
+		{name: "an empty name stays empty", given: "", expected: ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := organization.WithoutCompanyForm(testCase.given)
+			if got != testCase.expected {
+				t.Errorf("%s: expected %q, got %q", testCase.name, testCase.expected, got)
+			}
+			if !strings.Contains(testCase.given, got) {
+				t.Errorf("%s: %q is not a part of %q", testCase.name, got, testCase.given)
 			}
 		})
 	}
