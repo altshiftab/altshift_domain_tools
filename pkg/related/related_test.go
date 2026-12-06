@@ -830,3 +830,80 @@ func TestSharedHostingLimitIsMeaningful(t *testing.T) {
 		t.Errorf("expected the default limit, got %d", got)
 	}
 }
+
+// TestSearchOrganizationSaysWhatMatchedNothing holds what the fallback to the guess rests on: a name
+// is said to match nothing only where every one of its searches was answered and none counted a
+// domain. A name matching more than is bought did match, and a search that failed showed nothing.
+func TestSearchOrganizationSaysWhatMatchedNothing(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name            string
+		organization    int
+		contactName     int
+		expectUnmatched bool
+	}{
+		{name: "both fields answered with nothing", expectUnmatched: true},
+		{name: "one field matching some", organization: 3},
+		{name: "one field matching more than is bought", contactName: 100000},
+		{name: "one field failing, the other answering with nothing", organization: -1},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Answered by field rather than by term, both fields being searched for the same term.
+			handler := func(writer http.ResponseWriter, request *http.Request) {
+				var sent whoisXmlTypes.ReverseWhoisRequest
+				if err := json.UnmarshalRead(request.Body, &sent); err != nil || len(sent.AdvancedSearchTerms) != 1 {
+					t.Errorf("could not read the request: %v", err)
+
+					return
+				}
+
+				count := testCase.contactName
+				if sent.AdvancedSearchTerms[0].Field == whoisxml.FieldRegistrantOrganization {
+					count = testCase.organization
+				}
+				if count < 0 {
+					writer.WriteHeader(http.StatusInternalServerError)
+
+					return
+				}
+
+				response := &whoisXmlTypes.ReverseWhoisResponse{DomainsCount: count}
+				if sent.Mode == whoisxml.ModePurchase {
+					for i := range count {
+						response.DomainsList = append(response.DomainsList, fmt.Sprintf("%d.example", i))
+					}
+				}
+
+				writer.Header().Set("Content-Type", "application/json")
+				if err := json.MarshalWrite(writer, response); err != nil {
+					t.Errorf("could not write: %v", err)
+				}
+			}
+
+			finder := whoisXmlFinder(t, handler)
+			run, err := finder.newSearchRun("example.com", nil, finder.reverseWhoisOrganizationMatchLimit())
+			if err != nil {
+				t.Fatalf("%s: unexpected error: %v", testCase.name, err)
+			}
+
+			_, unmatched, err := finder.searchOrganization(
+				t.Context(),
+				run,
+				"Example",
+				[]string{whoisxml.SearchTypeCurrent},
+			)
+			if err != nil {
+				t.Fatalf("%s: unexpected error: %v", testCase.name, err)
+			}
+
+			if unmatched != testCase.expectUnmatched {
+				t.Errorf("%s: expected unmatched %t, got %t", testCase.name, testCase.expectUnmatched, unmatched)
+			}
+		})
+	}
+}

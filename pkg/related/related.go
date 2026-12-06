@@ -276,6 +276,22 @@ type results struct {
 	mutex    sync.Mutex
 	domains  []*Domain
 	failures []error
+	// answered and matched count the previews that were answered, and of those the ones that
+	// counted any domain at all: what says a term matched nothing, as distinct from matching more
+	// than was bought, or failing.
+	answered int
+	matched  int
+}
+
+// previewed keeps what one preview counted.
+func (results *results) previewed(count int) {
+	results.mutex.Lock()
+	defer results.mutex.Unlock()
+
+	results.answered++
+	if count > 0 {
+		results.matched++
+	}
 }
 
 // collect keeps what one search found.
@@ -491,6 +507,8 @@ func (finder *Finder) search(ctx context.Context, run *searchRun, term *searchTe
 		return
 	}
 
+	gathered.previewed(preview.DomainsCount)
+
 	if preview.DomainsCount == 0 {
 		return
 	}
@@ -576,12 +594,16 @@ func (finder *Finder) search(ctx context.Context, run *searchRun, term *searchTe
 }
 
 // searchAll runs the terms concurrently and gathers what they found.
+//
+// It also says whether every term was answered and none matched a single domain, which is a finding
+// of its own: what was searched for is not what the records say. A term that matched more than was
+// bought has not been shown that, nor has one whose preview failed.
 func (finder *Finder) searchAll(
 	ctx context.Context,
 	run *searchRun,
 	terms []*searchTerm,
 	message string,
-) ([]*Domain, error) {
+) ([]*Domain, bool, error) {
 	var (
 		gathered  results
 		waitGroup sync.WaitGroup
@@ -593,7 +615,12 @@ func (finder *Finder) searchAll(
 
 	waitGroup.Wait()
 
-	return gathered.finish(ctx, len(terms), message)
+	found, err := gathered.finish(ctx, len(terms), message)
+
+	// Read without the lock, as finish reads its fields: the searches have been waited for.
+	unmatched := len(terms) > 0 && gathered.answered == len(terms) && gathered.matched == 0
+
+	return found, unmatched, err
 }
 
 // searchRun builds what the terms of one call share, or says why the call cannot be made.
@@ -672,7 +699,9 @@ func (finder *Finder) ReverseWhois(
 
 	terms := expand(pivots, finder.searchTypes(searchTypes))
 
-	return finder.searchAll(ctx, run, terms, "An error occurred when searching the registration records.")
+	found, _, err := finder.searchAll(ctx, run, terms, "An error occurred when searching the registration records.")
+
+	return found, err
 }
 
 // ReverseWhoisOrganization finds domains registered to the party that holds the given domain.
@@ -690,11 +719,12 @@ func (finder *Finder) ReverseWhois(
 //
 // An empty organizationName is, for a domain under .se or .nu, the name the registry gives the
 // domain's holder, and otherwise -- or where the registry names nobody, or cannot be asked -- guessed
-// from the domain's own label, which is what most parties are registered under. A name found either
-// way that does not survive the name gate is dropped with a warning rather than returned as an
-// error, the caller having asked for a search of the domain rather than for that name in particular;
-// a name the caller did name and that fails the gate is an error, because the caller asked for
-// something that cannot be done.
+// from the domain's own label, which is what most parties are registered under. The guess is also
+// tried where the registry's name matched no registration at all, or was too generic to search on:
+// the registry's name is the better start, not the only one. A guess that does not survive the name
+// gate is dropped with a warning rather than returned as an error, the caller having asked for a
+// search of the domain rather than for that name in particular; a name the caller did name and that
+// fails the gate is an error, because the caller asked for something that cannot be done.
 func (finder *Finder) ReverseWhoisOrganization(
 	ctx context.Context,
 	domainName string,
@@ -721,63 +751,97 @@ func (finder *Finder) ReverseWhoisOrganization(
 		return nil, fmt.Errorf("new search run: %w", err)
 	}
 
-	// Where the caller named nobody, the registry's name for the holder is taken over the guess: it
+	// A name the caller gave is what was asked for, so it is searched for or refused, and nothing
+	// is put in its place. Its company form and the words every company shares are dropped, both
+	// because what is left is the fairer thing to judge and because the shorter term matches strictly
+	// more: the search is a substring one, so "Kivra" finds "Kivra AB" and whatever else the record
+	// spells differently.
+	if organizationName != "" {
+		if err := organization.Check(organizationName); err != nil {
+			return nil, altshiftErrors.NewWithTrace(fmt.Errorf("organization check: %w", err), organizationName)
+		}
+
+		found, _, err := finder.searchOrganization(ctx, run, organization.Distinctive(organizationName), searchTypes)
+
+		return found, err
+	}
+
+	// Where the caller named nobody, the registry's name for the holder is tried before the guess: it
 	// is what the party is registered under, where the label is only what most parties are.
-	provided := organizationName != ""
-	fromRegistry := false
-	if !provided {
-		organizationName = finder.registryName(ctx, domainName, run.fetchOptions)
-		fromRegistry = organizationName != ""
+	registered := finder.registryName(ctx, domainName, run.fetchOptions)
 
-		// A run cancelled while the registry was asked is over, rather than a registry that failed:
-		// the guess would be judged and searched for on a context nothing can be done on.
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("context err: %w", err)
-		}
-
-		if !fromRegistry {
-			organizationName = organization.Label(domainName)
-		}
+	// A run cancelled while the registry was asked is over, rather than a registry that failed: the
+	// guess would be judged and searched for on a context nothing can be done on.
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("context err: %w", err)
 	}
 
-	// The company form and the words every company shares are dropped, both because what is left is
-	// the fairer thing to judge and because the shorter term matches strictly more: the search is a
-	// substring one, so "Kivra" finds "Kivra AB" and whatever else the record spells differently.
-	//
-	// The registry's name keeps its shared words, and loses only its form. It is the party's name as
-	// registered rather than a guess at it or a name someone typed, and "Bonnier Group Aktiebolag"
-	// searched for as "Bonnier" would find every company with Bonnier in its name; as "Bonnier
-	// Group", it finds the name however another registry spells the form. It is still judged by what
-	// distinguishes it, so a name of nothing but shared words is still dropped.
-	term := organization.Distinctive(organizationName)
-	if fromRegistry {
-		term = organization.WithoutCompanyForm(organizationName)
+	guessed := organization.Label(domainName)
+	guessedTerm := organization.Distinctive(guessed)
+
+	if registered != "" {
+		// The registry's name keeps its shared words, and loses only its form. It is the party's name
+		// as registered rather than a guess at it or a name someone typed, and "Bonnier Group
+		// Aktiebolag" searched for as "Bonnier" would find every company with Bonnier in its name; as
+		// "Bonnier Group", it finds the name however another registry spells the form. It is still
+		// judged by what distinguishes it, so a name of nothing but shared words is not searched.
+		registeredTerm := organization.WithoutCompanyForm(registered)
+
+		checkErr := organization.Check(registered)
+		if checkErr == nil {
+			found, unmatched, err := finder.searchOrganization(ctx, run, registeredTerm, searchTypes)
+			if err != nil || !unmatched {
+				return found, err
+			}
+
+			// The search is case-blind, so a guess spelled as the registry's name is has just been
+			// shown to match nothing too.
+			if strings.EqualFold(guessedTerm, registeredTerm) {
+				return found, nil
+			}
+		}
+
+		// The registry's name is the better start, not the only one. A party registered as a holding
+		// company is often written into the records under the brand its domain carries, and a name the
+		// records do not hold, or one too generic to search for, leaves the guess as good as it was.
+		message := "The name the registry gives the domain's holder matched no registration, so the name guessed from the domain is tried instead."
+		attributes := []any{
+			slog.String("domain", domainName),
+			slog.Group("organization", slog.String("name", registered)),
+		}
+		if checkErr != nil {
+			message = "The name the registry gives the domain's holder is not worth searching on, so the name guessed from the domain is tried instead."
+			attributes = append(attributes, slog.String("reason", checkErr.Error()))
+		}
+
+		slog.InfoContext(ctx, message, attributes...)
 	}
 
-	if err := organization.Check(organizationName); err != nil {
-		if provided {
-			return nil, altshiftErrors.NewWithTrace(
-				fmt.Errorf("organization check: %w", err),
-				organizationName,
-			)
-		}
-
-		message := "The name guessed from the domain is not worth searching on, so no organisation search was made."
-		if fromRegistry {
-			message = "The name the registry gives the domain's holder is not worth searching on, so no organisation search was made."
-		}
-
+	if err := organization.Check(guessed); err != nil {
 		slog.WarnContext(
 			ctx,
-			message,
+			"The name guessed from the domain is not worth searching on, so no organisation search was made.",
 			slog.String("domain", domainName),
-			slog.Group("organization", slog.String("name", organizationName)),
+			slog.Group("organization", slog.String("name", guessed)),
 			slog.String("reason", err.Error()),
 		)
 
 		return nil, nil
 	}
 
+	found, _, err := finder.searchOrganization(ctx, run, guessedTerm, searchTypes)
+
+	return found, err
+}
+
+// searchOrganization searches the registrations for a party's name, and says whether the name was
+// shown to match none at all.
+func (finder *Finder) searchOrganization(
+	ctx context.Context,
+	run *searchRun,
+	term string,
+	searchTypes []string,
+) ([]*Domain, bool, error) {
 	// The organisation field and the contact name, because a party is written into whichever of them
 	// the registrar asked for: Kivra matches seventeen domains on the first and nine on the second.
 	pivots := []*pivot{
@@ -795,9 +859,12 @@ func (finder *Finder) ReverseWhoisOrganization(
 		},
 	}
 
-	terms := expand(pivots, finder.searchTypes(searchTypes))
-
-	return finder.searchAll(ctx, run, terms, "An error occurred when searching for the party's registrations.")
+	return finder.searchAll(
+		ctx,
+		run,
+		expand(pivots, finder.searchTypes(searchTypes)),
+		"An error occurred when searching for the party's registrations.",
+	)
 }
 
 // ReverseIp finds domains resolving to the same addresses as the given one.

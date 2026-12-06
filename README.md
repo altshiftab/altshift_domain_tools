@@ -205,9 +205,15 @@ the search. The registry's name loses only its company form, keeping its shared 
 party's name as registered, and `Bonnier Group` finds that name however another registry spells the
 form, where `Bonnier` would find every company with the word in its name. The form is the whole of
 it as the registry writes it: `Example AB (publ)` is searched for as `Example`, and so is
-`Aktiebolaget Example`. A name found either way
-that fails the name gate is dropped with a warning; a name the caller named and that fails it is an
-error, the caller having asked for something that cannot be done.
+`Aktiebolaget Example`.
+
+The registry's name is the better start, not the only one: where it matches no registration at
+all, or is too generic to search on, the guess is tried after it. A party registered as a holding
+company is often written into the records under the brand its domain carries. A name that matched
+more than the limit is not replaced, the guess only matching more broadly, and neither is one whose
+search failed, which has shown nothing. A guess that fails the name gate is dropped with a warning;
+a name the caller named and that fails it is an error, the caller having asked for something that
+cannot be done.
 
 ### The registry's own record
 

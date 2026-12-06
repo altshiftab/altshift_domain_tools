@@ -408,6 +408,7 @@ func TestReverseWhoisOrganizationTakesTheRegistrysName(t *testing.T) {
 		counts                 map[string]int
 		expectPurchases        int64
 		expectRegistryRequests int64
+		expectErr              bool
 	}{
 		{
 			// The label would be "exempel"; the registry says the party is Example AB.
@@ -493,14 +494,49 @@ func TestReverseWhoisOrganizationTakesTheRegistrysName(t *testing.T) {
 			expectRegistryRequests: 0,
 		},
 		{
-			// Dropped as a guess would be, rather than an error: the caller asked for a search of
-			// the domain, not of that name.
-			name:                   "a registered name that identifies nobody is not searched",
+			// Not searched itself, but no reason not to search the guess: the caller asked for a
+			// search of the domain, not of that name.
+			name:                   "a registered name that identifies nobody leaves the guess to be searched",
 			domain:                 "exempel.se",
 			registryOrganization:   "Data Group AB",
-			counts:                 map[string]int{},
+			counts:                 map[string]int{"exempel": 1},
+			expectPurchases:        2,
+			expectRegistryRequests: 1,
+		},
+		{
+			// A holding company's name, say, where the records carry the brand the domain does.
+			name:                   "a registered name matching nothing leaves the guess to be searched",
+			domain:                 "exempel.se",
+			registryOrganization:   "Exempel Holding AB",
+			counts:                 map[string]int{"Exempel Holding": 0, "exempel": 1},
+			expectPurchases:        2,
+			expectRegistryRequests: 1,
+		},
+		{
+			// It matched something, which the guess would only match more broadly.
+			name:                   "a registered name matching too much is not replaced by the guess",
+			domain:                 "exempel.se",
+			counts:                 map[string]int{"Example": 100000, "exempel": 1},
 			expectPurchases:        0,
 			expectRegistryRequests: 1,
+		},
+		{
+			// "exempel" is unknown to the stand-in, so a second search of it would fail the run.
+			name:                   "a guess spelled as the registered name is not searched again",
+			domain:                 "exempel.se",
+			registryOrganization:   "Exempel AB",
+			counts:                 map[string]int{"Exempel": 0},
+			expectPurchases:        0,
+			expectRegistryRequests: 1,
+		},
+		{
+			// A search that failed has not shown the name to match nothing.
+			name:                   "a registered name whose search failed is not replaced by the guess",
+			domain:                 "exempel.se",
+			counts:                 map[string]int{"exempel": 1},
+			expectPurchases:        0,
+			expectRegistryRequests: 1,
+			expectErr:              true,
 		},
 	}
 
@@ -521,7 +557,12 @@ func TestReverseWhoisOrganizationTakesTheRegistrysName(t *testing.T) {
 				related_config.WithInternetstiftelsen(registryClient(t, standIn)),
 			)
 
-			if _, err := finder.ReverseWhoisOrganization(t.Context(), testCase.domain, testCase.organization, nil); err != nil {
+			_, err := finder.ReverseWhoisOrganization(t.Context(), testCase.domain, testCase.organization, nil)
+			if testCase.expectErr {
+				if err == nil {
+					t.Errorf("%s: expected an error", testCase.name)
+				}
+			} else if err != nil {
 				t.Fatalf("%s: unexpected error: %v", testCase.name, err)
 			}
 

@@ -115,16 +115,34 @@ func TestLogLineShapes(t *testing.T) {
 
 				finder := whoisXmlFinder(
 					t,
-					reverseWhoisHandler(t, map[string]int{}, nil),
+					reverseWhoisHandler(t, map[string]int{"example": 0}, nil),
 					related_config.WithInternetstiftelsen(registryClient(t, standIn)),
 				)
 				if _, err := finder.ReverseWhoisOrganization(t.Context(), "example.se", "", nil); err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
 			},
-			message: "The name the registry gives the domain's holder is not worth searching on, so no organisation search was made.",
+			message: "The name the registry gives the domain's holder is not worth searching on, so the name guessed from the domain is tried instead.",
 			strings: map[string]string{"domain": "example.se", "organization.name": "Data Group AB"},
 			texts:   []string{"reason"},
+		},
+		{
+			name: "a registered name matching nothing is logged as the organization's name",
+			run: func(t *testing.T) {
+				standIn := newRegistryStandIn()
+				standIn.organization = "Example Holding AB"
+
+				finder := whoisXmlFinder(
+					t,
+					reverseWhoisHandler(t, map[string]int{"Example Holding": 0, "example": 0}, nil),
+					related_config.WithInternetstiftelsen(registryClient(t, standIn)),
+				)
+				if _, err := finder.ReverseWhoisOrganization(t.Context(), "example.se", "", nil); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "The name the registry gives the domain's holder matched no registration, so the name guessed from the domain is tried instead.",
+			strings: map[string]string{"domain": "example.se", "organization.name": "Example Holding AB"},
 		},
 		{
 			name: "a truncated holder search names the organisation as an object",
