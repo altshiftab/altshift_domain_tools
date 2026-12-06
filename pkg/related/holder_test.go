@@ -1,6 +1,7 @@
 package related
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -529,6 +530,66 @@ func TestReverseWhoisOrganizationTakesTheRegistrysName(t *testing.T) {
 			}
 			if got := standIn.requests.Load(); got != testCase.expectRegistryRequests {
 				t.Errorf("%s: expected %d registry requests, got %d", testCase.name, testCase.expectRegistryRequests, got)
+			}
+		})
+	}
+}
+
+// TestReverseWhoisOrganizationCancelledAtTheRegistry holds that a run cancelled while the registry is
+// asked for the holder's name ends with the cancellation, rather than going on as though the registry
+// had failed: no warning that it could not be asked, and no guess judged or searched for in its place.
+//
+//nolint:paralleltest // Replaces the default logger, which is global.
+func TestReverseWhoisOrganizationCancelledAtTheRegistry(t *testing.T) {
+	testCases := []struct {
+		name   string
+		domain string
+	}{
+		{name: "a label worth searching on is not searched", domain: "exempel.se"},
+		{name: "and one that is not is not judged", domain: "ab.se"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			buffer := captureLogs(t)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			// The run is cancelled while the registry is answering, which it then never does: the
+			// handler is held until the test is over, released before the server is closed, which
+			// waits for it.
+			release := make(chan struct{})
+			registry := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+				cancel()
+				<-release
+			}))
+			t.Cleanup(registry.Close)
+			t.Cleanup(func() { close(release) })
+
+			registryUrl, err := url.Parse(registry.URL)
+			if err != nil {
+				t.Fatalf("could not parse the server url: %v", err)
+			}
+
+			var purchases atomic.Int64
+			finder := whoisXmlFinder(
+				t,
+				reverseWhoisHandler(t, map[string]int{"exempel": 1}, &purchases),
+				related_config.WithInternetstiftelsen(
+					internetstiftelsen.NewClient(internetstiftelsen_config.WithBaseUrl(registryUrl)),
+				),
+			)
+
+			_, err = finder.ReverseWhoisOrganization(ctx, testCase.domain, "", nil)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("%s: expected the cancellation, got %v", testCase.name, err)
+			}
+			if got := purchases.Load(); got != 0 {
+				t.Errorf("%s: expected nothing bought, got %d purchases", testCase.name, got)
+			}
+			if buffer.Len() != 0 {
+				t.Errorf("%s: expected nothing logged, got %s", testCase.name, buffer.String())
 			}
 		})
 	}

@@ -67,11 +67,12 @@ func (finder *Finder) lookUpHolder(
 // whom it publishes without a name.
 //
 // A failure to ask is logged rather than returned. The name is a better start for the organisation
-// search than the guess is, but not a condition of it.
+// search than the guess is, but not a condition of it. A run cancelled meanwhile is not logged as
+// such a failure: the registry did not fail, and the caller has the context to tell it by.
 func (finder *Finder) registryName(ctx context.Context, domainName string, fetchOptions []fetch_config.Option) string {
 	_, details, err := finder.lookUpHolder(ctx, domainName, fetchOptions)
 	if err != nil {
-		if !errors.Is(err, internetstiftelsen.ErrNotFound) {
+		if !errors.Is(err, internetstiftelsen.ErrNotFound) && ctx.Err() == nil {
 			slog.WarnContext(
 				altshiftContext.WithError(ctx, err),
 				"The registry could not be asked for the name of the domain's holder, so the name is guessed from the domain.",

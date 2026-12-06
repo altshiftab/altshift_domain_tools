@@ -729,6 +729,12 @@ func (finder *Finder) ReverseWhoisOrganization(
 		organizationName = finder.registryName(ctx, domainName, run.fetchOptions)
 		fromRegistry = organizationName != ""
 
+		// A run cancelled while the registry was asked is over, rather than a registry that failed:
+		// the guess would be judged and searched for on a context nothing can be done on.
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("context err: %w", err)
+		}
+
 		if !fromRegistry {
 			organizationName = organization.Label(domainName)
 		}
