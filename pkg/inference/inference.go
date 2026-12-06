@@ -9,7 +9,10 @@
 // consumer decides what to do with them.
 package inference
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // Method names how something was found.
 //
@@ -161,13 +164,5 @@ func Merge(inferences []*Inference) []*Inference {
 
 // joinVia renders the steps as one string for comparison.
 func joinVia(via []string) string {
-	joined := ""
-	for index, step := range via {
-		if index != 0 {
-			joined += "\x00"
-		}
-		joined += step
-	}
-
-	return joined
+	return strings.Join(via, "\x00")
 }

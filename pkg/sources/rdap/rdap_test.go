@@ -475,3 +475,40 @@ func TestArgumentChecks(t *testing.T) {
 		t.Error("expected a client without a base url to be an error")
 	}
 }
+
+// TestRequestUrl holds that each segment is escaped on its own, so that a slash or a space inside one
+// stays a part of it rather than becoming a step of the path.
+func TestRequestUrl(t *testing.T) {
+	t.Parallel()
+
+	baseUrl, err := url.Parse("https://rdap.example.test")
+	if err != nil {
+		t.Fatalf("could not parse the base url: %v", err)
+	}
+	client := NewClient(rdap_config.WithBaseUrl(baseUrl))
+
+	testCases := []struct {
+		name     string
+		segments []string
+		expected string
+	}{
+		{name: "the path alone", expected: "https://rdap.example.test/entity"},
+		{name: "a segment under it", segments: []string{"EXAMPLE-AP"}, expected: "https://rdap.example.test/entity/EXAMPLE-AP"},
+		{name: "a slash in a segment", segments: []string{"192.0.2.0/24"}, expected: "https://rdap.example.test/entity/192.0.2.0%2F24"},
+		{name: "a space in a segment", segments: []string{"A B"}, expected: "https://rdap.example.test/entity/A%20B"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := client.requestUrl("/entity", testCase.segments...)
+			if err != nil {
+				t.Fatalf("%s: unexpected error: %v", testCase.name, err)
+			}
+			if got != testCase.expected {
+				t.Errorf("%s: expected %q, got %q", testCase.name, testCase.expected, got)
+			}
+		})
+	}
+}

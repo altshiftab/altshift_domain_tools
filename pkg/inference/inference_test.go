@@ -105,13 +105,28 @@ func TestMerge(t *testing.T) {
 func TestMergeDistinguishesChains(t *testing.T) {
 	t.Parallel()
 
-	merged := Merge([]*Inference{
-		New(methodA, ConfidenceWeak, "a", "b"),
-		New(methodA, ConfidenceWeak, "a b"),
-	})
+	testCases := []struct {
+		name   string
+		first  []string
+		second []string
+	}{
+		{name: "two steps against one holding a space", first: []string{"a", "b"}, second: []string{"a b"}},
+		{name: "the same letters divided differently", first: []string{"a", "bc"}, second: []string{"ab", "c"}},
+	}
 
-	if len(merged) != 2 {
-		t.Errorf("expected two distinct chains to stay distinct, got %d", len(merged))
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			merged := Merge([]*Inference{
+				New(methodA, ConfidenceWeak, testCase.first...),
+				New(methodA, ConfidenceWeak, testCase.second...),
+			})
+
+			if len(merged) != 2 {
+				t.Errorf("%s: expected two distinct chains to stay distinct, got %d", testCase.name, len(merged))
+			}
+		})
 	}
 }
 

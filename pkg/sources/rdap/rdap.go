@@ -338,12 +338,15 @@ func (client *Client) requestUrl(path string, segments ...string) (string, error
 	requestUrl := *client.baseUrl
 	requestUrl.Path += path
 
-	requestUrlString := requestUrl.String()
+	// Escaped one at a time, so that a slash inside a segment stays a part of it.
+	var builder strings.Builder
+	builder.WriteString(requestUrl.String())
 	for _, segment := range segments {
-		requestUrlString += "/" + url.PathEscape(segment)
+		builder.WriteString("/")
+		builder.WriteString(url.PathEscape(segment))
 	}
 
-	return requestUrlString, nil
+	return builder.String(), nil
 }
 
 // Entities returns the parties whose name matches the term.

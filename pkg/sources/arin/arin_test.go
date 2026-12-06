@@ -574,3 +574,36 @@ func TestOrganizationAutNums(t *testing.T) {
 		t.Errorf("expected nothing and no error, got %v and %v", got, err)
 	}
 }
+
+// TestObjectUrl holds that each segment is escaped on its own, so that a slash or a space inside one
+// stays a part of it rather than becoming a step of the path.
+func TestObjectUrl(t *testing.T) {
+	t.Parallel()
+
+	baseUrl, err := url.Parse("https://whois.example.test")
+	if err != nil {
+		t.Fatalf("could not parse the base url: %v", err)
+	}
+	client := NewClient(arin_config.WithBaseUrl(baseUrl))
+
+	testCases := []struct {
+		name     string
+		segments []string
+		expected string
+	}{
+		{name: "the path alone", expected: "https://whois.example.test/rest/org"},
+		{name: "segments under it", segments: []string{"EXAMPLE-1", "pocs"}, expected: "https://whois.example.test/rest/org/EXAMPLE-1/pocs"},
+		{name: "a slash in a segment", segments: []string{"A/B"}, expected: "https://whois.example.test/rest/org/A%2FB"},
+		{name: "a space in a segment", segments: []string{"A B"}, expected: "https://whois.example.test/rest/org/A%20B"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := client.objectUrl("/rest/org", testCase.segments...); got != testCase.expected {
+				t.Errorf("%s: expected %q, got %q", testCase.name, testCase.expected, got)
+			}
+		})
+	}
+}

@@ -270,15 +270,7 @@ func TestPersonsStopsAtTheBound(t *testing.T) {
 }
 
 func joinComma(items []string) string {
-	joined := ""
-	for index, item := range items {
-		if index != 0 {
-			joined += ","
-		}
-		joined += item
-	}
-
-	return joined
+	return strings.Join(items, ",")
 }
 
 func TestRanges(t *testing.T) {

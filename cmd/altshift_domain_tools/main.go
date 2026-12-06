@@ -146,11 +146,21 @@ func main() {
 		os.Exit(2)
 	}
 
+	os.Exit(execute(chosen, os.Stderr))
+}
+
+// execute runs the chosen subcommand under a context an interrupt cancels, and says the status the
+// program leaves with. It is a function of its own so that the context is released before os.Exit,
+// which runs no deferred call: in main, the signal handler would have been left installed.
+func execute(chosen *command, stderr io.Writer) int {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
 	if err := chosen.run(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %s: error: %v\n", programName, chosen.parser.Command, err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "%s: %s: error: %v\n", programName, chosen.parser.Command, err)
+
+		return 1
 	}
+
+	return 0
 }

@@ -247,3 +247,66 @@ func TestNewLoggerWritesTheError(t *testing.T) {
 		})
 	}
 }
+
+// errRunFailed is what the subcommand in TestExecute fails with.
+var errRunFailed = errors.New("it failed")
+
+// TestExecute holds what the program leaves with: the status the subcommand's outcome says, its
+// error on stderr, and the context it ran under released on the way out, as a cancel deferred in
+// main, ahead of os.Exit, never was.
+func TestExecute(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name         string
+		err          error
+		expectStatus int
+		expectStderr string
+	}{
+		{name: "a run that succeeds leaves with 0", expectStatus: 0},
+		{
+			name:         "a run that fails leaves with 1 and says why",
+			err:          errRunFailed,
+			expectStatus: 1,
+			expectStderr: "test: error: it failed",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			// The channel rather than the context, which is all the check below needs of it.
+			var released <-chan struct{}
+			chosen := &command{
+				parser: &argument_parser.Parser{Command: "test"},
+				run: func(ctx context.Context) error {
+					if ctx.Err() != nil {
+						t.Errorf("%s: expected the subcommand to run under a live context", testCase.name)
+					}
+					released = ctx.Done()
+
+					return testCase.err
+				},
+			}
+
+			var stderr bytes.Buffer
+			if got := execute(chosen, &stderr); got != testCase.expectStatus {
+				t.Errorf("%s: expected status %d, got %d", testCase.name, testCase.expectStatus, got)
+			}
+
+			if testCase.expectStderr == "" && stderr.Len() != 0 {
+				t.Errorf("%s: expected nothing on stderr, got %q", testCase.name, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), testCase.expectStderr) {
+				t.Errorf("%s: expected %q on stderr, got %q", testCase.name, testCase.expectStderr, stderr.String())
+			}
+
+			select {
+			case <-released:
+			default:
+				t.Errorf("%s: expected the context to be released on the way out", testCase.name)
+			}
+		})
+	}
+}
