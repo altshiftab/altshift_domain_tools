@@ -44,8 +44,10 @@ const (
 )
 
 // The API reports these conditions as a plain-text body with a 200, so they are recognised by their
-// text rather than by a status code.
+// text rather than by a status code. The host search finding nothing is among them: it answers a
+// domain it knows no names under with a sentence rather than with no lines.
 var (
+	noResultsBody          = []byte("no results found")
 	invalidHostBody        = []byte("error invalid host")
 	quotaExceededBody      = []byte("API count exceeded - Increase Quota with Membership")
 	badSearchParameterBody = []byte("error check your search parameter")
@@ -199,6 +201,12 @@ func (client *Client) Query(
 	response := &Response{}
 	if err := counters(header, response); err != nil {
 		return nil, fmt.Errorf("counters: %w", err)
+	}
+
+	// An answer, and an empty one, rather than a line that is not a name and an address: the search
+	// was made, and counted against the allowance like any other.
+	if bytes.Equal(trimmed, noResultsBody) {
+		return response, nil
 	}
 
 	scanner := bufio.NewScanner(bytes.NewReader(responseBody))

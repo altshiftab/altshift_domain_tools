@@ -68,6 +68,62 @@ func TestQuery(t *testing.T) {
 	}
 }
 
+// TestQueryFindingNothing holds that a domain the search knows nothing about is an empty answer, the
+// API saying so in a sentence where a name and an address would be, and that only that sentence is.
+func TestQueryFindingNothing(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name      string
+		body      string
+		expectErr error
+	}{
+		{name: "the sentence is an empty answer", body: "no results found"},
+		{name: "with the line ending it is sent with", body: "no results found\n"},
+		{name: "nothing at all is one too", body: ""},
+		{name: "any other sentence is still malformed", body: "no idea", expectErr: ErrMalformedLine},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				writer.Header().Set("x-api-quota", "50")
+				writer.Header().Set("x-api-count", "3")
+				if _, err := writer.Write([]byte(testCase.body)); err != nil {
+					t.Errorf("could not write: %v", err)
+				}
+			}))
+			defer server.Close()
+
+			response, err := serverClient(t, server).Query(t.Context(), "example.com")
+			if testCase.expectErr != nil {
+				if !errors.Is(err, testCase.expectErr) {
+					t.Errorf("%s: expected %v, got %v", testCase.name, testCase.expectErr, err)
+				}
+
+				return
+			}
+			if err != nil {
+				t.Fatalf("%s: unexpected error: %v", testCase.name, err)
+			}
+			if response == nil {
+				t.Fatalf("%s: expected a response, got nil", testCase.name)
+			}
+
+			if len(response.Results) != 0 {
+				t.Errorf("%s: expected no results, got %+v", testCase.name, response.Results)
+			}
+			// The search was counted all the same, and what is left of the allowance is still worth
+			// carrying back.
+			if response.ApiQuota != 50 || response.ApiCount != 3 {
+				t.Errorf("%s: expected the quota counters, got quota=%d count=%d", testCase.name, response.ApiQuota, response.ApiCount)
+			}
+		})
+	}
+}
+
 // TestQueryReadsThePlainTextRefusals holds what a status code does not catch: the API reports both
 // of these with a 200 and a sentence in the body.
 func TestQueryReadsThePlainTextRefusals(t *testing.T) {
