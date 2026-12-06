@@ -3,14 +3,17 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
 	"github.com/altshiftab/altshift_domain_tools/pkg/related"
 	"github.com/altshiftab/altshift_domain_tools/pkg/related/related_config"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml"
 	"github.com/altshiftab/utils_go/pkg/cli/argument_parser"
 	"github.com/altshiftab/utils_go/pkg/cli/argument_parser/option"
+	altshiftContext "github.com/altshiftab/utils_go/pkg/context"
 	altshiftErrors "github.com/altshiftab/utils_go/pkg/errors"
 	"github.com/altshiftab/utils_go/pkg/errors/types/empty_error"
 )
@@ -151,6 +154,51 @@ func readKey(path string, envName string) (string, error) {
 	return strings.TrimSpace(os.Getenv(envName)), nil
 }
 
+// searchesRegistry says whether a run asks the registry, or why the run can ask nothing at all.
+//
+// The registry's own search needs no key, and is the one source that does not: a domain outside it,
+// with no key at all, would only report the missing keys twice.
+func searchesRegistry(domain string, whoisXmlKey string, hackerTargetKey string) (bool, error) {
+	covered := internetstiftelsen.Covers(domain)
+	if whoisXmlKey == "" && hackerTargetKey == "" && !covered {
+		return false, altshiftErrors.NewWithTrace(empty_error.New("api keys"))
+	}
+
+	return covered, nil
+}
+
+// searchRegistry is the registry's search by the holder's organisation number, and what becomes of
+// a failure of it.
+//
+// The endpoints are the registry's site's own rather than an API it publishes, so a change there,
+// or the captcha being switched on, fails the search. Where it is the only source a run has, that
+// is the run's error. Beside the paid sources it is logged, and they are searched all the same:
+// nothing they find depends on it, and a domain under .se was searchable with them before the
+// registry was asked at all.
+func searchRegistry(
+	ctx context.Context,
+	finder *related.Finder,
+	domain string,
+	only bool,
+) ([]*related.Domain, error) {
+	domains, err := finder.ReverseOrganizationNumber(ctx, domain)
+	if err == nil {
+		return domains, nil
+	}
+
+	if only {
+		return nil, fmt.Errorf("reverse organization number: %w", err)
+	}
+
+	slog.ErrorContext(
+		altshiftContext.WithError(ctx, err),
+		"An error occurred when searching the registry by the holder's organisation number; the other sources are searched all the same.",
+		slog.String("domain", domain),
+	)
+
+	return nil, nil
+}
+
 func runRelated(ctx context.Context, settings *relatedSettings) error {
 	if settings.domain == "" {
 		return altshiftErrors.NewWithTrace(empty_error.New("domain"))
@@ -166,9 +214,9 @@ func runRelated(ctx context.Context, settings *relatedSettings) error {
 		return fmt.Errorf("read key (hackertarget): %w", err)
 	}
 
-	// Neither source is anonymous, and a run with no key at all would only report that twice.
-	if whoisXmlKey == "" && hackerTargetKey == "" {
-		return altshiftErrors.NewWithTrace(empty_error.New("api keys"))
+	registry, err := searchesRegistry(settings.domain, whoisXmlKey, hackerTargetKey)
+	if err != nil {
+		return fmt.Errorf("searches registry: %w", err)
 	}
 
 	finder := related.NewFinder(
@@ -178,7 +226,17 @@ func runRelated(ctx context.Context, settings *relatedSettings) error {
 
 	found := make([]*related.Domain, 0)
 
-	// The two sources are independent, so one without a key does not stop the other.
+	// The registry's own search by the holder's organisation number, for a domain under .se or .nu.
+	// First, because it is free and quick.
+	if registry {
+		domains, err := searchRegistry(ctx, finder, settings.domain, whoisXmlKey == "" && hackerTargetKey == "")
+		if err != nil {
+			return fmt.Errorf("search registry: %w", err)
+		}
+		found = append(found, domains...)
+	}
+
+	// The two paid sources are independent, so one without a key does not stop the other.
 	if whoisXmlKey != "" {
 		chosen := searchTypes(settings.searchType)
 

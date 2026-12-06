@@ -57,6 +57,7 @@ func TestLogLineShapes(t *testing.T) {
 		run     func(t *testing.T)
 		message string
 		strings map[string]string
+		numbers map[string]float64
 		texts   []string
 	}{
 		{
@@ -85,6 +86,44 @@ func TestLogLineShapes(t *testing.T) {
 			message: "searching",
 			texts:   []string{"error.message"},
 		},
+		{
+			name: "a truncated holder search names the organisation as an object",
+			run: func(t *testing.T) {
+				standIn := newRegistryStandIn()
+				standIn.listed = 1
+
+				if _, err := registryFinder(t, standIn).ReverseOrganizationNumber(t.Context(), "example.se"); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "The registry listed only some of the domains the holder's organisation number holds.",
+			strings: map[string]string{
+				"domain":            "example.se",
+				"organization.id":   exampleOrganizationNumber,
+				"organization.name": exampleOrganizationName,
+			},
+			numbers: map[string]float64{"domains_count": 4, "domains_listed": 1},
+		},
+		{
+			name: "a holder without a number is logged with the domain",
+			run: func(t *testing.T) {
+				if _, err := registryFinder(t, newRegistryStandIn()).ReverseOrganizationNumber(t.Context(), "private.se"); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "The registry publishes the domain's holder without an organisation number, so no search by it was made.",
+			strings: map[string]string{"domain": "private.se"},
+		},
+		{
+			name: "an unregistered domain is logged with the domain",
+			run: func(t *testing.T) {
+				if _, err := registryFinder(t, newRegistryStandIn()).ReverseOrganizationNumber(t.Context(), "unregistered.se"); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "The registry holds no such domain, so there is no holder to search by.",
+			strings: map[string]string{"domain": "unregistered.se"},
+		},
 	}
 
 	for _, testCase := range testCases {
@@ -111,6 +150,12 @@ func TestLogLineShapes(t *testing.T) {
 			for path, expected := range testCase.strings {
 				if value, ok := lookup(entry, path); !ok || value != expected {
 					t.Errorf("expected %s to be %q, got %#v in %v", path, expected, value, entry)
+				}
+			}
+
+			for path, expected := range testCase.numbers {
+				if value, ok := lookup(entry, path); !ok || value != expected {
+					t.Errorf("expected %s to be %v, got %#v in %v", path, expected, value, entry)
 				}
 			}
 

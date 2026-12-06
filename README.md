@@ -11,6 +11,7 @@ What can be learned about a domain from outside it.
 | `pkg/sources/crtsh` | Certificate transparency logs |
 | `pkg/sources/hackertarget` | Host search and reverse IP |
 | `pkg/sources/whoisxml` | Reverse whois |
+| `pkg/sources/internetstiftelsen` | The .se and .nu registry: who holds a domain, and what else that holder's number holds |
 | `pkg/subdomain/brute` | Wordlist brute force over DNS |
 | `pkg/subdomain/wordlist` | The embedded default list |
 | `pkg/network_range` | What address space does this owner hold? `192.0.2.0/24` |
@@ -56,7 +57,8 @@ accepts:
 altshift_domain_tools --completion zsh > ~/.zsh/completions/_altshift_domain_tools
 ```
 
-`ranges` needs no credentials at all. `related` reads its keys from a file (`-w`, `-t`) or from
+`ranges` needs no credentials at all, and nor does `related` for a domain under .se or .nu, where the
+registry's own search is free. Otherwise `related` reads its keys from a file (`-w`, `-t`) or from
 `WHOISXML_API_KEY` and `HACKERTARGET_API_KEY` -- there is deliberately no flag taking a key itself,
 because an argument is visible in the process table to every user on the machine.
 
@@ -190,6 +192,38 @@ thousands has matched the language rather than the company.
 An organisation name of `""` is guessed from the domain's own label, which is what most parties are
 registered under. A guess that fails the name gate is dropped with a warning; a name the caller
 named and that fails it is an error, the caller having asked for something that cannot be done.
+
+### The registry's own record
+
+```go
+domains, err := relatedFinder.ReverseOrganizationNumber(ctx, "kivra.se")
+```
+
+Under .se and .nu the registry answers the question itself. Internetstiftelsen publishes a holder
+that is an organisation under its organisation number -- `[SE]802405-0190`, the country being part
+of the number, so a foreign holder is searchable too -- and the search on its site answers a number
+with every domain it holds. That is the identifier the registry holds the party under, rather than
+an address or a name that happened to match, so it is recorded as `MethodOrganizationNumber` at
+`ConfidenceStrong`. It is a method of its own, because the registry is a source of its own, and a
+domain the aggregator's records also found is two things agreeing.
+
+It costs two requests and no credits, needs no key, and asks nothing about a domain under any other
+top-level domain. A host is asked about as its registration. A domain the registry does not hold has
+no holder, and one held by a private person is published without a name or a number; both are
+logged and find nothing, rather than failing.
+
+The endpoints are the ones the search page calls, read off the page rather than documented. They
+take a Friendly Captcha solution, which the registry does not check at present -- the page itself
+sends an empty one -- and an empty one is what is sent. Should the registry start checking it, the
+search fails with `internetstiftelsen.ErrCaptchaRequired` rather than looking empty. The command
+logs a failure there as an error and searches the paid sources all the same, since nothing they find
+depends on it; only where the registry is the one source a run has is its failure the run's. The
+registry pages nothing either, so where it lists fewer domains than a number holds, what it listed
+is kept and a warning says how many it left out.
+
+A name is read whatever its case, with or without the root's dot, and in Unicode as well as ASCII,
+and the searched domain is left out of its own answer in the form the registry lists it in:
+`exämple.se` is listed as `xn--exmple-cua.se`.
 
 ### Corroboration
 
@@ -388,6 +422,6 @@ would make co-location look like proof.
 
 ## Credentials
 
-`crtsh`, all four registries, the routing data and the SPF walk need none. HackerTarget's host search is metered anonymously and
+`crtsh`, all four registries, Internetstiftelsen, the routing data and the SPF walk need none. HackerTarget's host search is metered anonymously and
 reports what is left of the allowance; its reverse IP lookup and WhoisXML both need keys, which are
 given to `related.NewFinder` rather than passed per call.

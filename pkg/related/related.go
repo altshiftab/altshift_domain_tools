@@ -6,9 +6,10 @@
 // example.net, example-group.com. Neither source here would find the first, and no amount of
 // certificate transparency finds the second.
 //
-// Two sources are consulted, neither authoritative on its own: reverse whois, which matches
-// registration records, and reverse IP, which matches co-hosted addresses. Each domain carries the
-// inferences that produced it so a consumer can weigh them, because the two are not worth the same
+// Two sources are consulted everywhere, neither authoritative on its own: reverse whois, which
+// matches registration records, and reverse IP, which matches co-hosted addresses. Under .se and .nu
+// a third is, the registry's own search by the holder's organisation number. Each domain carries
+// the inferences that produced it so a consumer can weigh them, because they are not worth the same
 // -- a registration record naming the same party is strong evidence; sharing an address is weak.
 package related
 
@@ -27,6 +28,7 @@ import (
 	"github.com/altshiftab/altshift_domain_tools/pkg/related/related_config"
 	"github.com/altshiftab/altshift_domain_tools/pkg/resolver"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/hackertarget"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml"
 	whoisXmlTypes "github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml/types"
 	altshiftContext "github.com/altshiftab/utils_go/pkg/context"
@@ -262,9 +264,10 @@ func (results *results) finish(ctx context.Context, searches int, message string
 
 // Finder holds the source clients, their keys, and the settings a run uses.
 type Finder struct {
-	whoisXml     *whoisxml.Client
-	hackerTarget *hackertarget.Client
-	config       *related_config.Config
+	whoisXml           *whoisxml.Client
+	hackerTarget       *hackertarget.Client
+	internetstiftelsen *internetstiftelsen.Client
+	config             *related_config.Config
 }
 
 // NewFinder builds a finder. A source the caller did not provide is built with its own defaults, so
@@ -282,7 +285,17 @@ func NewFinder(options ...related_config.Option) *Finder {
 		hackerTargetClient = hackertarget.NewClient()
 	}
 
-	return &Finder{whoisXml: whoisXmlClient, hackerTarget: hackerTargetClient, config: config}
+	internetstiftelsenClient := config.Internetstiftelsen
+	if internetstiftelsenClient == nil {
+		internetstiftelsenClient = internetstiftelsen.NewClient()
+	}
+
+	return &Finder{
+		whoisXml:           whoisXmlClient,
+		hackerTarget:       hackerTargetClient,
+		internetstiftelsen: internetstiftelsenClient,
+		config:             config,
+	}
 }
 
 // sharedHostingDomainLimit is the configured limit, or the default where none was set.

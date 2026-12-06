@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/hackertarget"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml"
 	"github.com/altshiftab/utils_go/pkg/http/types/fetch_config"
 )
@@ -17,7 +18,7 @@ func TestNew(t *testing.T) {
 	if empty == nil {
 		t.Fatal("expected a config, got nil")
 	}
-	if empty.WhoisXml != nil || empty.HackerTarget != nil {
+	if empty.WhoisXml != nil || empty.HackerTarget != nil || empty.Internetstiftelsen != nil {
 		t.Errorf("expected the clients unset, got %+v", empty)
 	}
 	if empty.WhoisXmlApiKey != "" || empty.HackerTargetApiKey != "" {
@@ -35,10 +36,12 @@ func TestNew(t *testing.T) {
 
 	whoisXmlClient := whoisxml.NewClient()
 	hackerTargetClient := hackertarget.NewClient()
+	internetstiftelsenClient := internetstiftelsen.NewClient()
 
 	config := New(
 		WithWhoisXml(whoisXmlClient),
 		WithHackerTarget(hackerTargetClient),
+		WithInternetstiftelsen(internetstiftelsenClient),
 		WithWhoisXmlApiKey("whoisxml-key"),
 		WithHackerTargetApiKey("hackertarget-key"),
 		WithSharedHostingDomainLimit(9),
@@ -53,6 +56,9 @@ func TestNew(t *testing.T) {
 	}
 	if config.HackerTarget != hackerTargetClient {
 		t.Error("expected the hackertarget client to be taken")
+	}
+	if config.Internetstiftelsen != internetstiftelsenClient {
+		t.Error("expected the internetstiftelsen client to be taken")
 	}
 	if config.WhoisXmlApiKey != "whoisxml-key" || config.HackerTargetApiKey != "hackertarget-key" {
 		t.Errorf("expected both keys to be taken, got %+v", config)

@@ -4,16 +4,18 @@ package related_config
 import (
 	"github.com/altshiftab/altshift_domain_tools/pkg/resolver"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/hackertarget"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml"
 	"github.com/altshiftab/utils_go/pkg/http/types/fetch_config"
 )
 
 type Config struct {
 	// The source clients. A nil one is built with its own defaults.
-	WhoisXml     *whoisxml.Client
-	HackerTarget *hackertarget.Client
+	WhoisXml           *whoisxml.Client
+	HackerTarget       *hackertarget.Client
+	Internetstiftelsen *internetstiftelsen.Client
 
-	// The keys the two sources need. Neither is anonymous.
+	// The keys the two paid sources need. Neither is anonymous; the registry's own search is.
 	WhoisXmlApiKey     string
 	HackerTargetApiKey string
 
@@ -74,6 +76,12 @@ func WithWhoisXml(client *whoisxml.Client) Option {
 func WithHackerTarget(client *hackertarget.Client) Option {
 	return func(config *Config) {
 		config.HackerTarget = client
+	}
+}
+
+func WithInternetstiftelsen(client *internetstiftelsen.Client) Option {
+	return func(config *Config) {
+		config.Internetstiftelsen = client
 	}
 }
 
