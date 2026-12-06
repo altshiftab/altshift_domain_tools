@@ -108,9 +108,11 @@ Each domain carries the inferences that attributed it, with a confidence: a regi
 naming the same party is worth more than sharing an address. An address serving more than
 `DefaultSharedHostingDomainLimit` domains is discarded, because everything on shared hosting would
 otherwise be attributed to everything else. `related_config.WithSharedHostingDomainLimit` overrides
-it. The names cloud providers give the machines they rent out, such as
-`ec2-3-111-85-142.ap-south-1.compute.amazonaws.com`, are never reported: they are the provider's,
-not anyone's registration. They still count towards the limit, since they say what the address is.
+it. The names providers give the machines and addresses they rent out, such as
+`ec2-3-111-85-142.ap-south-1.compute.amazonaws.com` or Bahnhof's `h-176-10-140-82.NA.cust.bahnhof.se`,
+are never reported: they are the provider's, not anyone's registration. The large cloud providers
+and the large Swedish carriers and hosts (Bahnhof, Telia, Tele2, Bredband2, Ownit, Loopia) are
+covered. They still count towards the limit, since they say what the address is.
 
 Reverse whois bills, so a search is previewed before it is bought. A preview costs nothing and
 answers with a count, which is what decides whether the purchase is worth making: a term matching

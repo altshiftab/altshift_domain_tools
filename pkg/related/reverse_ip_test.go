@@ -154,8 +154,10 @@ func TestReverseIp(t *testing.T) {
 					// What truecaller.com's addresses answered with: a suffix of its own each, so
 					// each read as a registration.
 					"ec2-3-111-85-142.ap-south-1.compute.amazonaws.com",
-					// And a name the suffix list reduces to the provider's own registration.
+					// And names the suffix list reduces to the provider's own registration, a
+					// Swedish carrier's among them, in the case it writes them in.
 					"1.2.3.4.bc.googleusercontent.com",
+					"h-176-10-140-82.NA.cust.bahnhof.se",
 					"other.net",
 				},
 			},
@@ -271,6 +273,9 @@ func TestProvided(t *testing.T) {
 		{name: "a Linode server's name", registered: "172-104-1-2.ip.linodeusercontent.com", expect: true},
 		{name: "an Azure cloud service's name", registered: "myvm.cloudapp.net", expect: true},
 		{name: "a provider's domain itself", registered: "googleusercontent.com", expect: true},
+		{name: "a Swedish carrier's", registered: "telia.com", expect: true},
+		{name: "a Swedish host's", registered: "loopia.se", expect: true},
+		{name: "a Swedish domain naming a carrier in its own", registered: "teliacompany.se"},
 		{name: "in whatever case it is written", registered: "Your-Server.DE", expect: true},
 		{name: "a domain ending in the same letters", registered: "notamazonaws.com"},
 		{name: "a domain naming the provider in front", registered: "amazonaws.com.example.net"},

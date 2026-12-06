@@ -126,8 +126,8 @@ func (finder *Finder) searchTypes(requested []string) []string {
 	return DefaultSearchTypes()
 }
 
-// providerDomains are the cloud providers' own domains, under which they name the machines and
-// services they rent out. A reverse-IP lookup on a rented address answers with that name beside the
+// providerDomains are the providers' own domains, under which they name the machines and addresses
+// they rent out. A reverse-IP lookup on a rented address answers with that name beside the
 // tenants': ec2-3-111-85-142.ap-south-1.compute.amazonaws.com is a server Amazon named, not a
 // registration anyone holds, and says nothing about whose server it is.
 //
@@ -140,6 +140,13 @@ func (finder *Finder) searchTypes(requested []string) []string {
 // evidence of what the address is, only not of whom it belongs to: a CloudFront address lists its
 // distributions' names among the sites behind it, and those are what show the sites to be strangers
 // to one another.
+//
+// The Swedish carriers and hosts are the second half: a domain under .se is as likely to sit on a
+// Bahnhof or Telia address as on Amazon's. Each was read off the reverse names of addresses in the
+// provider's own announced blocks, and every one of those names resolved forward to its address
+// again, which is what puts it in a reverse-IP answer. Iver is absent on the same evidence: its
+// addresses carry its customers' names, not its own. GleSYS and Binero name theirs, but the names
+// do not resolve, so no lookup of what an address serves can return them.
 var providerDomains = []string{
 	"akamaitechnologies.com", // Akamai
 	"amazonaws.com",          // Amazon Web Services: EC2, Elastic Load Balancing, S3
@@ -150,6 +157,15 @@ var providerDomains = []string{
 	"linodeusercontent.com",  // Akamai's Linode
 	"vultrusercontent.com",   // Vultr
 	"your-server.de",         // Hetzner
+
+	"bahnhof.no",    // Bahnhof, h-155-4-1-10.NA.cust.bahnhof.no
+	"bahnhof.se",    // Bahnhof, h-176-10-140-82.NA.cust.bahnhof.se
+	"bredband2.com", // Bredband2, h89-236-54-10.cust.bredband2.com
+	"loopia.se",     // Loopia, its web servers as s369.loopia.se
+	"ownit.se",      // Ownit, 84-55-64-10.customers.ownit.se
+	"tele2.se",      // Tele2 and Com Hem, static-212-247-0-10.cust.tele2.se
+	"telia.com",     // Telia, 90-224-1-10-no2100.tbcn.telia.com and 62-20-1-10.customer.telia.com
+	"websupport.se", // Websupport, of the Loopia group, ing.m101.websupport.se
 }
 
 // provided reports whether a registration is one of the providers' own: a provider's domain, or a
