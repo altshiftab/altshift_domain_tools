@@ -47,8 +47,10 @@ func WithResolver(domainResolver resolver.Resolver) Option {
 	}
 }
 
+// WithFetchOptions adds to the fetch options rather than replacing them, as every other config here
+// does: a second call is how a caller adds to what an earlier one set.
 func WithFetchOptions(fetchOptions ...fetch_config.Option) Option {
 	return func(config *Config) {
-		config.FetchOptions = fetchOptions
+		config.FetchOptions = append(config.FetchOptions, fetchOptions...)
 	}
 }
