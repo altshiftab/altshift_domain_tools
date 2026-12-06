@@ -147,12 +147,29 @@ func TestReverseIp(t *testing.T) {
 			expectedDomains: []string{},
 		},
 		{
-			name:      "the domains co-location can never say anything about are left out",
+			name:      "the names a provider gives its machines are left out",
 			addresses: []string{"192.0.2.1"},
 			hosts: map[string][]string{
-				"192.0.2.1": {"something.googleusercontent.com", "other.net"},
+				"192.0.2.1": {
+					// What truecaller.com's addresses answered with: a suffix of its own each, so
+					// each read as a registration.
+					"ec2-3-111-85-142.ap-south-1.compute.amazonaws.com",
+					// And a name the suffix list reduces to the provider's own registration.
+					"1.2.3.4.bc.googleusercontent.com",
+					"other.net",
+				},
 			},
 			expectedDomains: []string{"other.net"},
+		},
+		{
+			name:      "and still count towards the limit, being evidence of what the address is",
+			addresses: []string{"192.0.2.1"},
+			hosts: map[string][]string{
+				"192.0.2.1": {"one.net", "two.org", "d111111abcdef8.cloudfront.net"},
+			},
+			options: []related_config.Option{related_config.WithSharedHostingDomainLimit(2)},
+			// Three registrations against a limit of two, one of them CloudFront's.
+			expectedDomains: []string{},
 		},
 		{
 			name:      "one address failing does not discard what the others found",
@@ -233,6 +250,39 @@ func TestReverseIp(t *testing.T) {
 
 			if !slices.Equal(names, expected) {
 				t.Errorf("expected %v, got %v", expected, names)
+			}
+		})
+	}
+}
+
+// TestProvided holds which registrations are a provider's own: its domain and whatever the suffix
+// list makes a registration under it, and nothing that merely ends in the same letters.
+func TestProvided(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name       string
+		registered string
+		expect     bool
+	}{
+		{name: "an EC2 server's name", registered: "ec2-3-111-85-142.ap-south-1.compute.amazonaws.com", expect: true},
+		{name: "a load balancer's name", registered: "name-123.eu-west-1.elb.amazonaws.com", expect: true},
+		{name: "a CloudFront distribution's name", registered: "d111111abcdef8.cloudfront.net", expect: true},
+		{name: "a Linode server's name", registered: "172-104-1-2.ip.linodeusercontent.com", expect: true},
+		{name: "an Azure cloud service's name", registered: "myvm.cloudapp.net", expect: true},
+		{name: "a provider's domain itself", registered: "googleusercontent.com", expect: true},
+		{name: "in whatever case it is written", registered: "Your-Server.DE", expect: true},
+		{name: "a domain ending in the same letters", registered: "notamazonaws.com"},
+		{name: "a domain naming the provider in front", registered: "amazonaws.com.example.net"},
+		{name: "an ordinary domain", registered: "example.com"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := provided(testCase.registered); got != testCase.expect {
+				t.Errorf("%s: expected %t for %q, got %t", testCase.name, testCase.expect, testCase.registered, got)
 			}
 		})
 	}

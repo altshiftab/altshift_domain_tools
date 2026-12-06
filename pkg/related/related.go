@@ -21,6 +21,7 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/altshiftab/altshift_domain_tools/pkg/inference"
@@ -125,10 +126,44 @@ func (finder *Finder) searchTypes(requested []string) []string {
 	return DefaultSearchTypes()
 }
 
-// excludedRegisteredDomains are registered domains co-location can never say anything about,
-// because everyone is on them.
-var excludedRegisteredDomains = map[string]struct{}{
-	"googleusercontent.com": {},
+// providerDomains are the cloud providers' own domains, under which they name the machines and
+// services they rent out. A reverse-IP lookup on a rented address answers with that name beside the
+// tenants': ec2-3-111-85-142.ap-south-1.compute.amazonaws.com is a server Amazon named, not a
+// registration anyone holds, and says nothing about whose server it is.
+//
+// A name is matched as the domain or a name under it, which is what makes one entry cover both ways
+// the public suffix list reads these. Its private section makes some of the zones suffixes of their
+// own, so that every server's name reads as a registration -- ap-south-1.compute.amazonaws.com is
+// one such suffix -- and leaves others to the provider's own registration, as googleusercontent.com.
+//
+// The names still count towards the shared-hosting limit. A name a provider gives its machines is
+// evidence of what the address is, only not of whom it belongs to: a CloudFront address lists its
+// distributions' names among the sites behind it, and those are what show the sites to be strangers
+// to one another.
+var providerDomains = []string{
+	"akamaitechnologies.com", // Akamai
+	"amazonaws.com",          // Amazon Web Services: EC2, Elastic Load Balancing, S3
+	"azure.com",              // Microsoft Azure, its machines named under cloudapp.azure.com
+	"cloudapp.net",           // Microsoft Azure, its older cloud services
+	"cloudfront.net",         // Amazon CloudFront
+	"googleusercontent.com",  // Google Cloud
+	"linodeusercontent.com",  // Akamai's Linode
+	"vultrusercontent.com",   // Vultr
+	"your-server.de",         // Hetzner
+}
+
+// provided reports whether a registration is one of the providers' own: a provider's domain, or a
+// name under it that the public suffix list makes a registration of its own.
+func provided(registered string) bool {
+	name := strings.ToLower(registered)
+
+	for _, providerDomain := range providerDomains {
+		if name == providerDomain || strings.HasSuffix(name, "."+providerDomain) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // Domain is one attributed domain and why.
@@ -810,7 +845,7 @@ func (finder *Finder) ReverseIp(
 				if name == "" || name == domainName {
 					continue
 				}
-				if _, excluded := excludedRegisteredDomains[name]; excluded {
+				if provided(name) {
 					continue
 				}
 

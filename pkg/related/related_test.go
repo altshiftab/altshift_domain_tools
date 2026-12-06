@@ -821,9 +821,6 @@ func TestSharedHostingLimitIsMeaningful(t *testing.T) {
 	if DefaultSharedHostingDomainLimit < 2 {
 		t.Errorf("expected a limit that admits genuine co-location, got %d", DefaultSharedHostingDomainLimit)
 	}
-	if _, excluded := excludedRegisteredDomains["googleusercontent.com"]; !excluded {
-		t.Error("expected the known shared domains to be excluded outright")
-	}
 
 	// A configured limit overrides the default; an unset one falls back to it.
 	if got := NewFinder(related_config.WithSharedHostingDomainLimit(3)).sharedHostingDomainLimit(); got != 3 {
