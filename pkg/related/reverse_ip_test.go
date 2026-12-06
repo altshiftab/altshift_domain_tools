@@ -257,9 +257,9 @@ func TestReverseIp(t *testing.T) {
 	}
 }
 
-// TestProvided holds which registrations are a provider's own: its domain and whatever the suffix
+// TestProvidersOwn holds which registrations are a provider's own: its domain and whatever the suffix
 // list makes a registration under it, and nothing that merely ends in the same letters.
-func TestProvided(t *testing.T) {
+func TestProvidersOwn(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
@@ -286,7 +286,7 @@ func TestProvided(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := provided(testCase.registered); got != testCase.expect {
+			if got := providersOwn(testCase.registered); got != testCase.expect {
 				t.Errorf("%s: expected %t for %q, got %t", testCase.name, testCase.expect, testCase.registered, got)
 			}
 		})

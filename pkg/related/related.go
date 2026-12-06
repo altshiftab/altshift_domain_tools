@@ -168,9 +168,9 @@ var providerDomains = []string{
 	"websupport.se", // Websupport, of the Loopia group, ing.m101.websupport.se
 }
 
-// provided reports whether a registration is one of the providers' own: a provider's domain, or a
+// providersOwn reports whether a registration is one of the providers' own: a provider's domain, or a
 // name under it that the public suffix list makes a registration of its own.
-func provided(registered string) bool {
+func providersOwn(registered string) bool {
 	name := strings.ToLower(registered)
 
 	for _, providerDomain := range providerDomains {
@@ -867,7 +867,7 @@ func (finder *Finder) ReverseIp(
 				if name == "" || name == domainName {
 					continue
 				}
-				if provided(name) {
+				if providersOwn(name) {
 					continue
 				}
 
