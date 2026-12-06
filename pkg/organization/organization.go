@@ -40,13 +40,20 @@ const MinimumLength = 3
 // Deliberately absent is "sas", which is a company form in France and an airline in Scandinavia.
 // Stripping it would leave that airline with no name at all, and this library is likelier to be
 // pointed at the airline.
+//
+// The Swedish forms are written out as the .se registry writes them, since its names are searched
+// with nothing but the form removed: "Aktiebolaget" in front of the oldest companies' names, the
+// "(publ)" every public company carries after its "AB", and the "filial" after a foreign company's
+// name that marks its Swedish branch. A form left in the term keeps the form beside it there too,
+// only the ends being trimmed, so "Example AB (publ)" would be searched for whole and miss every
+// record written "Example AB".
 var legalForms = map[string]struct{}{
-	"ab": {}, "aktiebolag": {}, "ag": {}, "aps": {}, "as": {}, "asa": {}, "bhd": {}, "bv": {},
-	"co": {}, "company": {}, "corp": {}, "corporation": {}, "gk": {}, "gmbh": {}, "inc": {},
-	"incorporated": {}, "kb": {}, "kft": {}, "kg": {}, "kk": {}, "limited": {}, "llc": {},
-	"llp": {}, "ltd": {}, "ltda": {}, "nv": {}, "oy": {}, "oyj": {}, "plc": {}, "pte": {},
-	"pty": {}, "sa": {}, "sarl": {}, "sdn": {}, "se": {}, "spa": {}, "spzoo": {}, "srl": {},
-	"ug": {},
+	"ab": {}, "aktiebolag": {}, "aktiebolaget": {}, "ag": {}, "aps": {}, "as": {}, "asa": {},
+	"bhd": {}, "bv": {}, "co": {}, "company": {}, "corp": {}, "corporation": {}, "filial": {},
+	"gk": {}, "gmbh": {}, "handelsbolag": {}, "inc": {}, "incorporated": {}, "kb": {}, "kft": {},
+	"kg": {}, "kk": {}, "kommanditbolag": {}, "limited": {}, "llc": {}, "llp": {}, "ltd": {},
+	"ltda": {}, "nv": {}, "oy": {}, "oyj": {}, "plc": {}, "pte": {}, "pty": {}, "publ": {},
+	"sa": {}, "sarl": {}, "sdn": {}, "se": {}, "spa": {}, "spzoo": {}, "srl": {}, "ug": {},
 }
 
 // genericWords are the words a great many companies share. A name is not rejected for containing

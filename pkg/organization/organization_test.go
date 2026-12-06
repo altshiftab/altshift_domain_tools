@@ -80,6 +80,11 @@ func TestWithoutCompanyForm(t *testing.T) {
 		{name: "a shared word in the middle stays", given: "True Software Scandinavia AB", expected: "True Software Scandinavia"},
 		{name: "every form at the end goes", given: "Telia Company AB", expected: "Telia"},
 		{name: "a form at the front goes", given: "AB Volvo", expected: "Volvo"},
+		{name: "as does its definite form", given: "Aktiebolaget Volvo", expected: "Volvo"},
+		{name: "a public company's form goes whole", given: "Example AB (publ)", expected: "Example"},
+		{name: "and written out", given: "Example Aktiebolag (publ)", expected: "Example"},
+		{name: "a branch's marker goes with its company's form", given: "Example Ltd, filial", expected: "Example"},
+		{name: "the other Swedish forms go", given: "Example Handelsbolag", expected: "Example"},
 		{name: "case is the registry's", given: "VOLVO PERSONVAGNAR AB", expected: "VOLVO PERSONVAGNAR"},
 		{
 			// The registry writes the names it holds with a space after them.
@@ -128,6 +133,12 @@ func TestCheck(t *testing.T) {
 		{
 			name:     "nor can a name of nothing but shared words",
 			given:    "Data Group AB",
+			expected: organization.ErrTooGeneric,
+		},
+		{
+			// Rather than "(publ)" being left to pass as the distinctive part.
+			name:     "however public the company is",
+			given:    "Data Group AB (publ)",
 			expected: organization.ErrTooGeneric,
 		},
 		{

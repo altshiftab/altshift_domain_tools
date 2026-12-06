@@ -203,7 +203,9 @@ also what a domain the registry names no holder of gets, a private person's, and
 where the registry cannot be asked: the name is a better start than the guess, not a condition of
 the search. The registry's name loses only its company form, keeping its shared words: it is the
 party's name as registered, and `Bonnier Group` finds that name however another registry spells the
-form, where `Bonnier` would find every company with the word in its name. A name found either way
+form, where `Bonnier` would find every company with the word in its name. The form is the whole of
+it as the registry writes it: `Example AB (publ)` is searched for as `Example`, and so is
+`Aktiebolaget Example`. A name found either way
 that fails the name gate is dropped with a warning; a name the caller named and that fails it is an
 error, the caller having asked for something that cannot be done.
 

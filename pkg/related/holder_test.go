@@ -434,6 +434,16 @@ func TestReverseWhoisOrganizationTakesTheRegistrysName(t *testing.T) {
 			expectRegistryRequests: 1,
 		},
 		{
+			// As every public company is registered, the "(publ)" keeping the "AB" in were it not a
+			// form of its own.
+			name:                   "a public company's name is searched without its form",
+			domain:                 "exempel.se",
+			registryOrganization:   "Example AB (publ)",
+			counts:                 map[string]int{"Example": 2},
+			expectPurchases:        2,
+			expectRegistryRequests: 1,
+		},
+		{
 			// Shortened only from its ends, so that what is searched for is a part of the name.
 			name:                   "a name the caller gives keeps a shared word between two others",
 			domain:                 "exempel.se",
