@@ -87,7 +87,8 @@ func newRelatedCommand() *command {
 						'o',
 						"organization",
 						"The party's registered name, for the search that finds what a redacted "+
-							"address cannot. Without it, the domain's own label is tried.",
+							"address cannot. Without it, the name the .se and .nu registry gives the "+
+							"holder is tried, and failing that the domain's own label.",
 						false,
 						&settings.organization,
 					),

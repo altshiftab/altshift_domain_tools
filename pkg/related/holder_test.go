@@ -40,7 +40,10 @@ type registryStandIn struct {
 	listed int
 	// refusals maps a path to the code every request to it is refused with.
 	refusals map[string]string
-	requests atomic.Int64
+	// organization, where set, is the name an organisation holder is given in place of
+	// exampleOrganizationName.
+	organization string
+	requests     atomic.Int64
 }
 
 func (standIn *registryStandIn) refuse(writer http.ResponseWriter, status int, code string) {
@@ -85,11 +88,16 @@ func (standIn *registryStandIn) ServeHTTP(writer http.ResponseWriter, request *h
 
 		holder := &internetstiftelsen.Holder{Type: internetstiftelsen.HolderTypePerson, Country: "SE"}
 		if number != "" {
+			name := exampleOrganizationName
+			if standIn.organization != "" {
+				name = standIn.organization
+			}
+
 			// The trailing space is the registry's, which writes the names it holds that way.
 			holder = &internetstiftelsen.Holder{
 				Type:               internetstiftelsen.HolderTypeOrganization,
 				Country:            "SE",
-				Organization:       exampleOrganizationName + " ",
+				Organization:       name + " ",
 				OrganizationNumber: number,
 			}
 		}
@@ -147,9 +155,8 @@ func newRegistryStandIn() *registryStandIn {
 	}
 }
 
-// registryFinder builds a finder whose registry client answers from the stand-in, with retries off
-// so that a refusal is seen at once.
-func registryFinder(t *testing.T, standIn *registryStandIn) *Finder {
+// registryClient builds a registry client that answers from the stand-in.
+func registryClient(t *testing.T, standIn *registryStandIn) *internetstiftelsen.Client {
 	t.Helper()
 
 	server := httptest.NewServer(standIn)
@@ -160,14 +167,17 @@ func registryFinder(t *testing.T, standIn *registryStandIn) *Finder {
 		t.Fatalf("could not parse the server url: %v", err)
 	}
 
+	return internetstiftelsen.NewClient(internetstiftelsen_config.WithBaseUrl(serverUrl))
+}
+
+// registryFinder builds a finder whose registry client answers from the stand-in, with retries off
+// so that a refusal is seen at once.
+func registryFinder(t *testing.T, standIn *registryStandIn) *Finder {
+	t.Helper()
+
 	return NewFinder(
-		related_config.WithInternetstiftelsen(
-			internetstiftelsen.NewClient(internetstiftelsen_config.WithBaseUrl(serverUrl)),
-		),
-		related_config.WithFetchOptions(
-			fetch_config.WithHttpClient(server.Client()),
-			fetch_config.WithRetryConfig(nil),
-		),
+		related_config.WithInternetstiftelsen(registryClient(t, standIn)),
+		related_config.WithFetchOptions(fetch_config.WithRetryConfig(nil)),
 	)
 }
 
@@ -376,5 +386,137 @@ func TestOrganizationNumberIsARegistryRecord(t *testing.T) {
 			"expected the registry's number (%d) to outweigh a name that matched (%d)",
 			OrganizationNumberConfidence, ReverseWhoisOrganizationConfidence,
 		)
+	}
+}
+
+// TestReverseWhoisOrganizationTakesTheRegistrysName holds where the organisation search's name comes
+// from when the caller names nobody: the registry's name for the holder of a .se or .nu domain, and
+// otherwise the guess from the label.
+//
+// Each case maps only the term it expects to be searched, and the reverse-whois stand-in fails any
+// other, so a search on the wrong name is an error rather than a quieter answer.
+func TestReverseWhoisOrganizationTakesTheRegistrysName(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name                   string
+		domain                 string
+		organization           string
+		registryOrganization   string
+		refusals               map[string]string
+		counts                 map[string]int
+		expectPurchases        int64
+		expectRegistryRequests int64
+	}{
+		{
+			// The label would be "exempel"; the registry says the party is Example AB.
+			name:                   "a .se domain's holder is searched by its registered name",
+			domain:                 "exempel.se",
+			counts:                 map[string]int{"Example": 2},
+			expectPurchases:        2,
+			expectRegistryRequests: 1,
+		},
+		{
+			name:                   "a host under it is asked about as its registration",
+			domain:                 "WWW.Exempel.SE.",
+			counts:                 map[string]int{"Example": 2},
+			expectPurchases:        2,
+			expectRegistryRequests: 1,
+		},
+		{
+			// A person is published without a name, so the label is all there is.
+			name:                   "a person's domain falls back to the label",
+			domain:                 "privat.se",
+			counts:                 map[string]int{"privat": 1},
+			expectPurchases:        2,
+			expectRegistryRequests: 1,
+		},
+		{
+			name:                   "an unregistered domain falls back to the label",
+			domain:                 "oregistrerad.se",
+			counts:                 map[string]int{"oregistrerad": 1},
+			expectPurchases:        2,
+			expectRegistryRequests: 1,
+		},
+		{
+			// The name is a better start than the guess, not a condition of the search.
+			name:                   "a registry that cannot be asked falls back to the label",
+			domain:                 "exempel.se",
+			refusals:               map[string]string{internetstiftelsen.DomainSearchPath: internetstiftelsen.CodeCaptchaFailed},
+			counts:                 map[string]int{"exempel": 1},
+			expectPurchases:        2,
+			expectRegistryRequests: 1,
+		},
+		{
+			name:                   "a domain outside the registry is guessed at without asking it",
+			domain:                 "exempel.com",
+			counts:                 map[string]int{"exempel": 1},
+			expectPurchases:        2,
+			expectRegistryRequests: 0,
+		},
+		{
+			name:                   "a name the caller gives is searched without asking the registry",
+			domain:                 "exempel.se",
+			organization:           "Kivra AB",
+			counts:                 map[string]int{"Kivra": 1},
+			expectPurchases:        2,
+			expectRegistryRequests: 0,
+		},
+		{
+			// Dropped as a guess would be, rather than an error: the caller asked for a search of
+			// the domain, not of that name.
+			name:                   "a registered name that identifies nobody is not searched",
+			domain:                 "exempel.se",
+			registryOrganization:   "Data Group AB",
+			counts:                 map[string]int{},
+			expectPurchases:        0,
+			expectRegistryRequests: 1,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			standIn := newRegistryStandIn()
+			standIn.holders["exempel.se"] = exampleOrganizationNumber
+			standIn.holders["privat.se"] = ""
+			standIn.refusals = testCase.refusals
+			standIn.organization = testCase.registryOrganization
+
+			var purchases atomic.Int64
+			finder := whoisXmlFinder(
+				t,
+				reverseWhoisHandler(t, testCase.counts, &purchases),
+				related_config.WithInternetstiftelsen(registryClient(t, standIn)),
+			)
+
+			if _, err := finder.ReverseWhoisOrganization(t.Context(), testCase.domain, testCase.organization, nil); err != nil {
+				t.Fatalf("%s: unexpected error: %v", testCase.name, err)
+			}
+
+			if got := purchases.Load(); got != testCase.expectPurchases {
+				t.Errorf("%s: expected %d purchases, got %d", testCase.name, testCase.expectPurchases, got)
+			}
+			if got := standIn.requests.Load(); got != testCase.expectRegistryRequests {
+				t.Errorf("%s: expected %d registry requests, got %d", testCase.name, testCase.expectRegistryRequests, got)
+			}
+		})
+	}
+}
+
+// TestReverseWhoisOrganizationWithoutAKeyAsksNothing holds that a finder that cannot search does not
+// ask the registry for a name to search on.
+func TestReverseWhoisOrganizationWithoutAKeyAsksNothing(t *testing.T) {
+	t.Parallel()
+
+	standIn := newRegistryStandIn()
+	finder := NewFinder(related_config.WithInternetstiftelsen(registryClient(t, standIn)))
+
+	if _, err := finder.ReverseWhoisOrganization(t.Context(), "example.se", "", nil); err == nil {
+		t.Error("expected an empty whoisxml api key to be an error")
+	}
+	if got := standIn.requests.Load(); got != 0 {
+		t.Errorf("expected the registry not to be asked, got %d requests", got)
 	}
 }

@@ -189,9 +189,14 @@ matching strictly more. The count is judged before it is bought, against
 name matches far more loosely: a portfolio is seventeen domains, or a few hundred; a term matching
 thousands has matched the language rather than the company.
 
-An organisation name of `""` is guessed from the domain's own label, which is what most parties are
-registered under. A guess that fails the name gate is dropped with a warning; a name the caller
-named and that fails it is an error, the caller having asked for something that cannot be done.
+An organisation name of `""` is, for a domain under .se or .nu, the name the registry gives its
+holder -- `Bonnier Group Aktiebolag` for `bonnier.se`, searched for as `Bonnier` -- and otherwise
+guessed from the domain's own label, which is what most parties are registered under. The guess is
+also what a domain the registry names no holder of gets, a private person's, and what a run gets
+where the registry cannot be asked: the name is a better start than the guess, not a condition of
+the search. A name found either way that fails the name gate is dropped with a warning; a name the
+caller named and that fails it is an error, the caller having asked for something that cannot be
+done.
 
 ### The registry's own record
 

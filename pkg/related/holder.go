@@ -10,6 +10,7 @@ import (
 
 	"github.com/altshiftab/altshift_domain_tools/pkg/inference"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
+	altshiftContext "github.com/altshiftab/utils_go/pkg/context"
 	altshiftErrors "github.com/altshiftab/utils_go/pkg/errors"
 	"github.com/altshiftab/utils_go/pkg/errors/types/nil_error"
 	"github.com/altshiftab/utils_go/pkg/http/types/fetch_config"
@@ -28,6 +29,64 @@ const MethodOrganizationNumber inference.Method = "organization number"
 // source -- the registry rather than an aggregator of whois records -- so a domain both found is
 // two things agreeing, which Combined raises.
 const OrganizationNumberConfidence = inference.ConfidenceStrong
+
+// lookUpHolder asks the registry who holds the registration behind the domain, and says which
+// registration that is. A domain under any other top-level domain is not asked about, and answers
+// with no response and no error; one the registry does not hold is an error wrapping
+// internetstiftelsen.ErrNotFound.
+//
+// The registry is asked about the registration rather than a host under it: www.example.se is held
+// by whoever holds example.se. The public-suffix parsing that finds the registration reads only
+// lowercase names without the root's dot, where the registry reads any, so the name is brought to
+// that form first; otherwise www.Example.SE would be asked about as it stands, and the registry
+// holds no such domain.
+func (finder *Finder) lookUpHolder(
+	ctx context.Context,
+	domainName string,
+	fetchOptions []fetch_config.Option,
+) (string, *internetstiftelsen.DomainResponse, error) {
+	registered := registeredDomain(strings.ToLower(strings.TrimSuffix(domainName, ".")))
+	if !internetstiftelsen.Covers(registered) {
+		return registered, nil, nil
+	}
+
+	details, err := finder.internetstiftelsen.QueryDomain(ctx, registered, fetchOptions...)
+	if err != nil {
+		return registered, nil, altshiftErrors.New(fmt.Errorf("query domain: %w", err), registered)
+	}
+	if details == nil {
+		return registered, nil, altshiftErrors.NewWithTrace(nil_error.New("domain response"), registered)
+	}
+
+	return registered, details, nil
+}
+
+// registryName is the name the registry gives the domain's holder, for a domain under .se or .nu:
+// what the party is registered under, where the domain's own label is only a guess at it. It is
+// empty where the registry is not asked, holds no such domain, or names nobody -- a private person,
+// whom it publishes without a name.
+//
+// A failure to ask is logged rather than returned. The name is a better start for the organisation
+// search than the guess is, but not a condition of it.
+func (finder *Finder) registryName(ctx context.Context, domainName string, fetchOptions []fetch_config.Option) string {
+	_, details, err := finder.lookUpHolder(ctx, domainName, fetchOptions)
+	if err != nil {
+		if !errors.Is(err, internetstiftelsen.ErrNotFound) {
+			slog.WarnContext(
+				altshiftContext.WithError(ctx, err),
+				"The registry could not be asked for the name of the domain's holder, so the name is guessed from the domain.",
+				slog.String("domain", domainName),
+			)
+		}
+
+		return ""
+	}
+	if details == nil || details.Holder == nil {
+		return ""
+	}
+
+	return strings.TrimSpace(details.Holder.Organization)
+}
 
 // ReverseOrganizationNumber finds the other domains the registry lists under the same holder as the
 // given domain, for a domain under .se or .nu.
@@ -57,19 +116,9 @@ func (finder *Finder) ReverseOrganizationNumber(
 		return nil, nil
 	}
 
-	// The registry is asked about the registration rather than a host under it: www.example.se is
-	// held by whoever holds example.se. The public-suffix parsing that finds the registration reads
-	// only lowercase names without the root's dot, where the registry reads any, so the name is
-	// brought to that form first; otherwise www.Example.SE would be asked about as it stands, and
-	// the registry holds no such domain.
-	registered := registeredDomain(strings.ToLower(strings.TrimSuffix(domainName, ".")))
-	if !internetstiftelsen.Covers(registered) {
-		return nil, nil
-	}
-
 	fetchOptions := slices.Concat(finder.config.FetchOptions, options)
 
-	details, err := finder.internetstiftelsen.QueryDomain(ctx, registered, fetchOptions...)
+	registered, details, err := finder.lookUpHolder(ctx, domainName, fetchOptions)
 	if err != nil {
 		if errors.Is(err, internetstiftelsen.ErrNotFound) {
 			slog.InfoContext(
@@ -81,10 +130,10 @@ func (finder *Finder) ReverseOrganizationNumber(
 			return nil, nil
 		}
 
-		return nil, altshiftErrors.New(fmt.Errorf("query domain: %w", err), registered)
+		return nil, fmt.Errorf("look up holder: %w", err)
 	}
 	if details == nil {
-		return nil, altshiftErrors.NewWithTrace(nil_error.New("domain response"), registered)
+		return nil, nil
 	}
 
 	holder := details.Holder

@@ -160,6 +160,9 @@ func whoisXmlFinder(t *testing.T, handler http.HandlerFunc, options ...related_c
 			[]related_config.Option{
 				related_config.WithWhoisXmlApiKey("the-key"),
 				related_config.WithWhoisXml(whoisxml.NewClient(whoisxml_config.WithBaseUrl(serverUrl))),
+				// A registry holding nothing, so that the organisation search of a .se or .nu name
+				// asks it rather than the real one, and goes on to guess the name from the label.
+				related_config.WithInternetstiftelsen(registryClient(t, &registryStandIn{})),
 				related_config.WithFetchOptions(
 					fetch_config.WithHttpClient(server.Client()),
 					fetch_config.WithRetryConfig(nil),

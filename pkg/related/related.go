@@ -637,11 +637,13 @@ func (finder *Finder) ReverseWhois(
 // survives both is attributed at ReverseWhoisOrganizationConfidence rather than at what an address
 // at the domain is worth.
 //
-// An empty organizationName is guessed from the domain's own label, which is what most parties are
-// registered under. A guess that does not survive the name gate is dropped with a warning rather
-// than returned as an error, the caller having asked for a search of the domain rather than for
-// that name in particular; a name the caller did name and that fails the gate is an error, because
-// the caller asked for something that cannot be done.
+// An empty organizationName is, for a domain under .se or .nu, the name the registry gives the
+// domain's holder, and otherwise -- or where the registry names nobody, or cannot be asked -- guessed
+// from the domain's own label, which is what most parties are registered under. A name found either
+// way that does not survive the name gate is dropped with a warning rather than returned as an
+// error, the caller having asked for a search of the domain rather than for that name in particular;
+// a name the caller did name and that fails the gate is an error, because the caller asked for
+// something that cannot be done.
 func (finder *Finder) ReverseWhoisOrganization(
 	ctx context.Context,
 	domainName string,
@@ -661,9 +663,24 @@ func (finder *Finder) ReverseWhoisOrganization(
 		return nil, nil
 	}
 
+	// Before the name is looked for, so that a finder without a key does not ask the registry for a
+	// name it cannot search on.
+	run, err := finder.newSearchRun(domainName, options, finder.reverseWhoisOrganizationMatchLimit())
+	if err != nil {
+		return nil, fmt.Errorf("new search run: %w", err)
+	}
+
+	// Where the caller named nobody, the registry's name for the holder is taken over the guess: it
+	// is what the party is registered under, where the label is only what most parties are.
 	provided := organizationName != ""
+	fromRegistry := false
 	if !provided {
-		organizationName = organization.Label(domainName)
+		organizationName = finder.registryName(ctx, domainName, run.fetchOptions)
+		fromRegistry = organizationName != ""
+
+		if !fromRegistry {
+			organizationName = organization.Label(domainName)
+		}
 	}
 
 	// The company form and the words every company shares are dropped, both because what is left is
@@ -679,20 +696,20 @@ func (finder *Finder) ReverseWhoisOrganization(
 			)
 		}
 
+		message := "The name guessed from the domain is not worth searching on, so no organisation search was made."
+		if fromRegistry {
+			message = "The name the registry gives the domain's holder is not worth searching on, so no organisation search was made."
+		}
+
 		slog.WarnContext(
 			ctx,
-			"The name guessed from the domain is not worth searching on, so no organisation search was made.",
+			message,
 			slog.String("domain", domainName),
 			slog.Group("organization", slog.String("name", organizationName)),
 			slog.String("reason", err.Error()),
 		)
 
 		return nil, nil
-	}
-
-	run, err := finder.newSearchRun(domainName, options, finder.reverseWhoisOrganizationMatchLimit())
-	if err != nil {
-		return nil, fmt.Errorf("new search run: %w", err)
 	}
 
 	// The organisation field and the contact name, because a party is written into whichever of them

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/altshiftab/altshift_domain_tools/pkg/related/related_config"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
 	"github.com/altshiftab/utils_go/pkg/log/error_logger"
 )
 
@@ -85,6 +87,44 @@ func TestLogLineShapes(t *testing.T) {
 			},
 			message: "searching",
 			texts:   []string{"error.message"},
+		},
+		{
+			name: "a registry that cannot be asked for a name is logged with the error as an object",
+			run: func(t *testing.T) {
+				standIn := newRegistryStandIn()
+				standIn.refusals = map[string]string{internetstiftelsen.DomainSearchPath: internetstiftelsen.CodeCaptchaFailed}
+
+				finder := whoisXmlFinder(
+					t,
+					reverseWhoisHandler(t, map[string]int{"example": 0}, nil),
+					related_config.WithInternetstiftelsen(registryClient(t, standIn)),
+				)
+				if _, err := finder.ReverseWhoisOrganization(t.Context(), "example.se", "", nil); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "The registry could not be asked for the name of the domain's holder, so the name is guessed from the domain.",
+			strings: map[string]string{"domain": "example.se"},
+			texts:   []string{"error.message"},
+		},
+		{
+			name: "a registered name dropped is logged as the organization's name",
+			run: func(t *testing.T) {
+				standIn := newRegistryStandIn()
+				standIn.organization = "Data Group AB"
+
+				finder := whoisXmlFinder(
+					t,
+					reverseWhoisHandler(t, map[string]int{}, nil),
+					related_config.WithInternetstiftelsen(registryClient(t, standIn)),
+				)
+				if _, err := finder.ReverseWhoisOrganization(t.Context(), "example.se", "", nil); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "The name the registry gives the domain's holder is not worth searching on, so no organisation search was made.",
+			strings: map[string]string{"domain": "example.se", "organization.name": "Data Group AB"},
+			texts:   []string{"reason"},
 		},
 		{
 			name: "a truncated holder search names the organisation as an object",
