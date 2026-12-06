@@ -185,6 +185,10 @@ func TestShared(t *testing.T) {
 		{name: "a party's own", nameServer: "ns1.example.se", expected: false},
 		{name: "a name ending as One.com's does", nameServer: "ns1.someone.com", expected: false},
 		{name: "a name ending as Ports' does", nameServer: "ns1.airports.se", expected: false},
+		{name: "a name going on past One.com's", nameServer: "ns1.one.com.au", expected: false},
+		{name: "a name starting as One.com's does", nameServer: "ns1.one.company", expected: false},
+		{name: "a name starting as Ports' does", nameServer: "ns1.ports.services", expected: false},
+		{name: "a name starting as Inleed's does", nameServer: "ns1.inleed.network", expected: false},
 		{name: "a host counted in the hundreds", nameServer: "ns1.binero.se", expected: false},
 	}
 

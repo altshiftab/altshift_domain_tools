@@ -55,10 +55,13 @@ const DefaultNameServerConcurrency = 16
 // The Swedish hosts are the second half: what a domain under .se is most often served from, and so
 // what two of the domains the registry lists under one holder most often have in common whether or
 // not anything else does. Each was previewed the same way and counted at the ceiling, or in the
-// thousands in Ballou's case, on the hosts its customers are given. They carry a leading dot where
-// the bare name would also be the end of someone else's: ns1.someone.com is not One.com's, and
-// ns1.airports.se is not Ports'. Binero is absent on the same evidence: its customers' hosts
-// previewed in the hundreds.
+// thousands in Ballou's case, on the hosts its customers are given. Binero is absent on the same
+// evidence: its customers' hosts previewed in the hundreds.
+//
+// A marker with a leading dot is a domain, and matches a host under it and nothing else: anchored
+// on the left by the dot, so that ns1.someone.com is not One.com's and ns1.airports.se is not
+// Ports', and on the right by being the end of the name, so that ns1.one.company and ns1.one.com.au
+// are not One.com's either.
 var sharedNameServerMarkers = []string{
 	"akam.net",
 	"akamaidns",
@@ -105,10 +108,16 @@ func (finder *Finder) nameServerClusterSize() int {
 	return DefaultNameServerClusterSize
 }
 
-// shared reports whether the nameserver is one of the hosts everybody is on.
+// shared reports whether the nameserver is one of the hosts everybody is on. The name is the lower
+// case, dotless form nameServerSet reduces it to.
 func shared(nameServer string) bool {
 	for _, marker := range sharedNameServerMarkers {
-		if strings.Contains(nameServer, marker) {
+		matches := strings.Contains
+		if strings.HasPrefix(marker, ".") {
+			matches = strings.HasSuffix
+		}
+
+		if matches(nameServer, marker) {
 			return true
 		}
 	}
