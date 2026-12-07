@@ -31,7 +31,6 @@ import (
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/hackertarget"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/rdap"
-	"github.com/altshiftab/altshift_domain_tools/pkg/sources/rdap/rdap_config"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml"
 	whoisXmlTypes "github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml/types"
 	altshiftContext "github.com/altshiftab/utils_go/pkg/context"
@@ -360,12 +359,11 @@ func NewFinder(options ...related_config.Option) *Finder {
 		internetstiftelsenClient = internetstiftelsen.NewClient()
 	}
 
-	// Built with the finder's options rather than given them per call, because the registry's own
-	// list of which registry holds what is read once and kept, and a caller's client has to apply to
-	// that read as well.
+	// Built bare: the finder's options are given to every call, which reaches the registries' list of
+	// which registry holds what as well, and to a client the caller built the same way.
 	rdapClient := config.Rdap
 	if rdapClient == nil {
-		rdapClient = rdap.NewClient(rdap_config.WithFetchOptions(config.FetchOptions...))
+		rdapClient = rdap.NewClient()
 	}
 
 	return &Finder{

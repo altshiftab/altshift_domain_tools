@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"log"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,6 +61,7 @@ func TestLogLineShapes(t *testing.T) {
 		message string
 		strings map[string]string
 		numbers map[string]float64
+		lists   map[string][]string
 		texts   []string
 	}{
 		{
@@ -182,7 +184,7 @@ func TestLogLineShapes(t *testing.T) {
 				}
 			},
 			message: "A network is too large to walk address by address, so its reverse DNS and reverse IP were not read.",
-			strings: map[string]string{"network_range.network": "192.0.2.0/29"},
+			lists:   map[string][]string{"network_range.networks": {"192.0.2.0/29"}},
 			numbers: map[string]float64{"network_range.addresses": 8, "network_range.limit": 4},
 		},
 		{
@@ -199,7 +201,7 @@ func TestLogLineShapes(t *testing.T) {
 				}
 			},
 			message: "A network has more named addresses than the reverse-IP lookup may be asked about, so only the first of them were.",
-			strings: map[string]string{"network_range.network": "192.0.2.0/29"},
+			lists:   map[string][]string{"network_range.networks": {"192.0.2.0/29"}},
 			numbers: map[string]float64{"network_range.named_addresses": 3, "network_range.limit": 2},
 		},
 		{
@@ -257,6 +259,30 @@ func TestLogLineShapes(t *testing.T) {
 			for path, expected := range testCase.numbers {
 				if value, ok := lookup(entry, path); !ok || value != expected {
 					t.Errorf("expected %s to be %v, got %#v in %v", path, expected, value, entry)
+				}
+			}
+
+			// A list of strings in every line, however many it holds, so that the name keeps one type.
+			for path, expected := range testCase.lists {
+				value, ok := lookup(entry, path)
+				items, isList := value.([]any)
+				if !ok || !isList {
+					t.Errorf("expected %s to be a list, got %#v in %v", path, value, entry)
+
+					continue
+				}
+
+				got := make([]string, 0, len(items))
+				for _, item := range items {
+					text, isString := item.(string)
+					if !isString {
+						t.Errorf("expected %s to hold strings, got %#v", path, item)
+					}
+					got = append(got, text)
+				}
+
+				if !slices.Equal(got, expected) {
+					t.Errorf("expected %s to be %q, got %q", path, expected, got)
 				}
 			}
 

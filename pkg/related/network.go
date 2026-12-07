@@ -1,6 +1,7 @@
 package related
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -158,16 +159,28 @@ func contactSource(address *rdap.Address) string {
 		return "network remarks"
 	}
 
-	handle := address.Contact.Handle
+	// A contact is named by its handle, which is what the registry finds it by, or by its name where
+	// the registry gave it no handle.
+	named := cmp.Or(address.Contact.Handle, address.Contact.Name)
+
 	if address.Field == rdap.FieldRemarks {
-		return "remarks on " + handle
+		if named == "" {
+			return "remarks on a contact"
+		}
+
+		return "remarks on " + named
+	}
+
+	contact := "contact"
+	if named != "" {
+		contact += " " + named
 	}
 
 	if len(address.Contact.Roles) == 0 {
-		return "contact " + handle
+		return contact
 	}
 
-	return strings.Join(address.Contact.Roles, " and ") + " contact " + handle
+	return strings.Join(address.Contact.Roles, " and ") + " " + contact
 }
 
 // NetworkContacts finds the domains of the addresses on a network's registry record.
@@ -199,7 +212,7 @@ func (finder *Finder) NetworkContacts(
 		return nil, nil
 	}
 
-	record, err := finder.rdap.Network(ctx, network, options...)
+	record, err := finder.rdap.Network(ctx, network, slices.Concat(finder.config.FetchOptions, options)...)
 	if err != nil {
 		return nil, altshiftErrors.New(fmt.Errorf("rdap network: %w", err), network)
 	}
@@ -277,15 +290,17 @@ func (finder *Finder) pointers(ctx context.Context, addresses []netip.Addr) map[
 
 				return nil
 			}
-			if len(names) == 0 {
-				return nil
-			}
-
 			cleaned := make([]string, 0, len(names))
 			for _, name := range names {
 				if name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), ".")); name != "" {
 					cleaned = append(cleaned, name)
 				}
+			}
+
+			// An answer of nothing but blanks names the address no more than no answer does, and
+			// must not spend the reverse-IP allowance as a named address would.
+			if len(cleaned) == 0 {
+				return nil
 			}
 
 			lock.Lock()
@@ -314,11 +329,87 @@ func (finder *Finder) pointers(ctx context.Context, addresses []netip.Addr) map[
 	return found
 }
 
+// networkWalk is the IPv4 networks one search reads address by address, none of them inside
+// another, so that no address is read twice.
+type networkWalk struct {
+	prefixes []netip.Prefix
+	labels   []string
+	size     int
+}
+
+// newWalk reads the networks to walk. An empty one is passed over, and so is an IPv6 one: the
+// reverse-IP lookup takes nothing else, and an IPv6 network is too large to read the reverse DNS of
+// address by address.
+func newWalk(networks []string) (*networkWalk, error) {
+	prefixes := make([]netip.Prefix, 0, len(networks))
+
+	for _, network := range networks {
+		if strings.TrimSpace(network) == "" {
+			continue
+		}
+
+		prefix, err := cidr.Parse(network)
+		if err != nil {
+			return nil, fmt.Errorf("cidr parse: %w", err)
+		}
+
+		if prefix.Addr().Is4() {
+			prefixes = append(prefixes, prefix)
+		}
+	}
+
+	// The widest first, so that a network inside one already kept is found to be.
+	slices.SortFunc(prefixes, func(a, b netip.Prefix) int {
+		return cmp.Or(cmp.Compare(a.Bits(), b.Bits()), a.Addr().Compare(b.Addr()))
+	})
+
+	kept := make([]netip.Prefix, 0, len(prefixes))
+	size := 0
+
+	for _, prefix := range prefixes {
+		if slices.ContainsFunc(kept, prefix.Overlaps) {
+			continue
+		}
+
+		kept = append(kept, prefix)
+		size += 1 << (32 - prefix.Bits())
+	}
+
+	slices.SortFunc(kept, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
+
+	return &networkWalk{prefixes: kept, labels: cidr.Strings(kept), size: size}, nil
+}
+
+// addresses lists every address of the walk, in order.
+func (walk *networkWalk) addresses() []netip.Addr {
+	addresses := make([]netip.Addr, 0, walk.size)
+
+	for _, prefix := range walk.prefixes {
+		for address := prefix.Addr(); prefix.Contains(address); address = address.Next() {
+			addresses = append(addresses, address)
+		}
+	}
+
+	return addresses
+}
+
+// networkOf names the network of the walk an address is in, which is what a reason gives as the
+// first step to it.
+func (walk *networkWalk) networkOf(address netip.Addr) string {
+	for index, prefix := range walk.prefixes {
+		if prefix.Contains(address) {
+			return walk.labels[index]
+		}
+	}
+
+	return ""
+}
+
 // reverseDnsDomains turns the names the addresses are given into the registrations behind them.
 //
 // One reason per domain, at the first address that names it. A provider names every address of a
 // customer's range under its own domain, and two hundred reasons saying the same thing are one.
-func reverseDnsDomains(network string, addresses []netip.Addr, names map[netip.Addr][]string) []*Domain {
+func reverseDnsDomains(walk *networkWalk, addresses []netip.Addr, names map[netip.Addr][]string) []*Domain {
 	seen := make(map[string]struct{})
 	found := make([]*Domain, 0)
 
@@ -336,7 +427,7 @@ func reverseDnsDomains(network string, addresses []netip.Addr, names map[netip.A
 				Domain:           name,
 				RegisteredDomain: name,
 				Inferences: []*inference.Inference{
-					inference.New(MethodReverseDns, ReverseDnsConfidence, network, address.String()),
+					inference.New(MethodReverseDns, ReverseDnsConfidence, walk.networkOf(address), address.String()),
 				},
 			})
 		}
@@ -380,42 +471,61 @@ func (finder *Finder) ReverseNetwork(
 		return nil, nil
 	}
 
-	prefix, err := cidr.Parse(network)
-	if err != nil {
-		return nil, fmt.Errorf("cidr parse: %w", err)
+	return finder.ReverseNetworks(ctx, []string{network}, options...)
+}
+
+// ReverseNetworks is ReverseNetwork over the pieces of one network, walked as the network would be:
+// what is left of a range once the parts of it somebody refused are cut out.
+//
+// The pieces share one budget, of MaxNetworkAddresses reverse-IP lookups, and one limit, of
+// MaxSweepAddresses addresses read in all. Walked one at a time, every piece would have a budget of
+// its own, and a /22 cut into ten pieces would spend ten budgets of a daily allowance. A piece inside
+// another is walked once, and an IPv6 one not at all. Each reason names the piece its address is in.
+func (finder *Finder) ReverseNetworks(
+	ctx context.Context,
+	networks []string,
+	options ...fetch_config.Option,
+) ([]*Domain, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("context err: %w", err)
 	}
 
-	if !prefix.Addr().Is4() {
+	if finder == nil {
+		return nil, altshiftErrors.NewWithTrace(nil_error.New("finder"))
+	}
+
+	walk, err := newWalk(networks)
+	if err != nil {
+		return nil, fmt.Errorf("new walk: %w", err)
+	}
+
+	if walk.size == 0 {
 		return []*Domain{}, nil
 	}
 
-	size := 1 << (32 - prefix.Bits())
-	if size > finder.maxSweepAddresses() {
+	if limit := finder.maxSweepAddresses(); walk.size > limit {
 		slog.WarnContext(
 			ctx,
 			"A network is too large to walk address by address, so its reverse DNS and reverse IP were not read.",
 			slog.Group(
 				"network_range",
-				slog.String("network", prefix.String()),
-				slog.Int("addresses", size),
-				slog.Int("limit", finder.maxSweepAddresses()),
+				slog.Any("networks", walk.labels),
+				slog.Int("addresses", walk.size),
+				slog.Int("limit", limit),
 			),
 		)
 
 		return []*Domain{}, nil
 	}
 
-	addresses := make([]netip.Addr, 0, size)
-	for address := prefix.Addr(); prefix.Contains(address); address = address.Next() {
-		addresses = append(addresses, address)
-	}
+	addresses := walk.addresses()
 
 	names := finder.pointers(ctx, addresses)
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("context err: %w", err)
 	}
 
-	found := reverseDnsDomains(prefix.String(), addresses, names)
+	found := reverseDnsDomains(walk, addresses, names)
 
 	targets := addresses
 	if limit := finder.maxNetworkAddresses(); len(addresses) > limit {
@@ -432,7 +542,7 @@ func (finder *Finder) ReverseNetwork(
 				"A network has more named addresses than the reverse-IP lookup may be asked about, so only the first of them were.",
 				slog.Group(
 					"network_range",
-					slog.String("network", prefix.String()),
+					slog.Any("networks", walk.labels),
 					slog.Int("named_addresses", len(named)),
 					slog.Int("limit", limit),
 				),
@@ -444,21 +554,27 @@ func (finder *Finder) ReverseNetwork(
 		targets = named
 	}
 
-	apiKey := finder.config.HackerTargetApiKey
-	if apiKey == "" {
+	if !finder.ReverseIpConfigured() {
 		return Merge(found...), altshiftErrors.NewWithTrace(empty_error.New("hackertarget api key"))
 	}
 
-	reversed, err := finder.reverseIpAddresses(ctx, prefix.String(), targets, slices.Concat(finder.config.FetchOptions, options))
+	reversed, err := finder.reverseIpAddresses(ctx, walk, targets, slices.Concat(finder.config.FetchOptions, options))
 
 	return Merge(append(found, reversed...)...), err
+}
+
+// ReverseIpConfigured reports whether the finder has a key for the reverse-IP lookup. Without one,
+// ReverseNetwork reads reverse DNS alone and says so with an error, which a caller that knows it was
+// given no key has no reason to report.
+func (finder *Finder) ReverseIpConfigured() bool {
+	return finder != nil && finder.config.HackerTargetApiKey != ""
 }
 
 // reverseIpAddresses asks the reverse-IP lookup about each address, a few at a time, and stops when
 // the allowance runs out.
 func (finder *Finder) reverseIpAddresses(
 	ctx context.Context,
-	network string,
+	walk *networkWalk,
 	addresses []netip.Addr,
 	fetchOptions []fetch_config.Option,
 ) ([]*Domain, error) {
@@ -498,7 +614,7 @@ func (finder *Finder) reverseIpAddresses(
 				return nil
 			}
 
-			gathered.collect(finder.addressDomains(names, "", network, address.String()))
+			gathered.collect(finder.addressDomains(names, "", walk.networkOf(address), address.String()))
 
 			return nil
 		})
@@ -521,13 +637,13 @@ func (finder *Finder) reverseIpAddresses(
 	}
 
 	if quotaErr != nil {
-		return gathered.domains, altshiftErrors.New(fmt.Errorf("query reverse ip: %w", quotaErr), network)
+		return gathered.domains, altshiftErrors.New(fmt.Errorf("query reverse ip: %w", quotaErr), walk.labels)
 	}
 
 	if len(gathered.failures) == len(addresses) {
 		return gathered.domains, altshiftErrors.New(
 			fmt.Errorf("every reverse ip lookup failed: %w", errors.Join(gathered.failures...)),
-			network,
+			walk.labels,
 		)
 	}
 

@@ -112,6 +112,21 @@ func TestNetworkContacts(t *testing.T) {
 				"example.org network contact 192.0.2.0/24 | remarks on EC1-TEST | noc@ops.example.org",
 			},
 		},
+		{
+			// A contact without a handle is named by its name, and one without either is still told
+			// apart from the network's own remarks.
+			name:   "contacts without a handle",
+			status: http.StatusOK,
+			body: `{"handle": "NET-TEST", "entities": [
+				{"roles": ["abuse"], "vcardArray": ["vcard", [["version", {}, "text", "4.0"], ["fn", {}, "text", "Example Desk"],
+					["email", {}, "text", "abuse@example.org"]]]},
+				{"remarks": [{"description": ["Escalations to noc@example.net"]}]}
+			]}`,
+			expect: []string{
+				"example.net network contact 192.0.2.0/24 | remarks on a contact | noc@example.net",
+				"example.org network contact 192.0.2.0/24 | abuse contact Example Desk | abuse@example.org",
+			},
+		},
 		{name: "no record", status: http.StatusNotFound, body: `{}`, expect: []string{}},
 		{name: "the registry failing", status: http.StatusInternalServerError, body: `{}`, fails: true},
 	}
@@ -143,6 +158,37 @@ func TestNetworkContacts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestNetworkContactsTakesTheFindersOptions holds that the finder's fetch options reach a registry
+// client the caller built, as they reach every other source: here, the only client that trusts the
+// registry's certificate.
+func TestNetworkContactsTakesTheFindersOptions(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write([]byte(assignmentRecord))
+	}))
+	t.Cleanup(server.Close)
+
+	serverUrl, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("could not parse the server url: %v", err)
+	}
+
+	finder := NewFinder(
+		related_config.WithRdap(rdap.NewClient(rdap_config.WithBaseUrl(serverUrl))),
+		related_config.WithFetchOptions(fetch_config.WithHttpClient(server.Client())),
+	)
+
+	found, err := finder.NetworkContacts(t.Context(), "192.0.2.0/24")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(found) == 0 {
+		t.Error("expected the record read")
 	}
 }
 
@@ -314,6 +360,20 @@ func TestReverseNetwork(t *testing.T) {
 			asked: []string{"192.0.2.3", "192.0.2.5"},
 		},
 		{
+			// An answer of nothing but blanks is no name, and spends none of the budget.
+			name:    "blank names",
+			network: "192.0.2.0/29",
+			pointers: stubPointerResolver{
+				"192.0.2.1": {"."},
+				"192.0.2.2": {" ", ""},
+				"192.0.2.3": {"a.example.net."},
+			},
+			hosts:   map[string][]string{"192.0.2.3": {}},
+			options: []related_config.Option{related_config.WithMaxNetworkAddresses(2)},
+			expect:  []string{"example.net reverse dns 192.0.2.0/29 | 192.0.2.3"},
+			asked:   []string{"192.0.2.3"},
+		},
+		{
 			name:     "a network larger than the walk",
 			network:  "192.0.2.0/29",
 			pointers: stubPointerResolver{"192.0.2.1": {"www.example.com"}},
@@ -399,6 +459,127 @@ func TestReverseNetwork(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestReverseNetworks holds the pieces of one network to the one budget and the one limit the
+// network whole would have had.
+func TestReverseNetworks(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		networks []string
+		pointers stubPointerResolver
+		hosts    map[string][]string
+		options  []related_config.Option
+		expect   []string
+		asked    []string
+	}{
+		{
+			// Three pieces of four, each within a budget of four, are twelve addresses past it: only
+			// the named ones are asked about, and only the first four of those. Each reason names
+			// the piece its address is in.
+			name:     "pieces sharing one budget",
+			networks: []string{"192.0.2.8/30", "192.0.2.0/30", "192.0.2.4/30"},
+			pointers: stubPointerResolver{
+				"192.0.2.1":  {"a.example.net"},
+				"192.0.2.5":  {"b.example.net"},
+				"192.0.2.9":  {"c.example.net"},
+				"192.0.2.10": {"d.example.net"},
+				"192.0.2.11": {"e.example.net"},
+			},
+			hosts: map[string][]string{
+				"192.0.2.1":  {},
+				"192.0.2.5":  {"example.org"},
+				"192.0.2.9":  {"example.com"},
+				"192.0.2.10": {},
+			},
+			options: []related_config.Option{related_config.WithMaxNetworkAddresses(4)},
+			expect: []string{
+				"example.com reverse ip 192.0.2.8/30 | 192.0.2.9",
+				"example.net reverse dns 192.0.2.0/30 | 192.0.2.1",
+				"example.org reverse ip 192.0.2.4/30 | 192.0.2.5",
+			},
+			asked: []string{"192.0.2.1", "192.0.2.10", "192.0.2.5", "192.0.2.9"},
+		},
+		{
+			// A piece inside another, or given twice, is walked once.
+			name:     "pieces inside one another",
+			networks: []string{"192.0.2.2/31", "192.0.2.0/30", "192.0.2.0/30"},
+			hosts: map[string][]string{
+				"192.0.2.0": {}, "192.0.2.1": {}, "192.0.2.2": {"example.org"}, "192.0.2.3": {},
+			},
+			expect: []string{"example.org reverse ip 192.0.2.0/30 | 192.0.2.2"},
+			asked:  []string{"192.0.2.0", "192.0.2.1", "192.0.2.2", "192.0.2.3"},
+		},
+		{
+			// Each piece within the limit, together past it.
+			name:     "pieces past the limit together",
+			networks: []string{"192.0.2.0/30", "192.0.2.4/30"},
+			pointers: stubPointerResolver{"192.0.2.1": {"www.example.com"}},
+			options:  []related_config.Option{related_config.WithMaxSweepAddresses(6)},
+			expect:   []string{},
+			asked:    []string{},
+		},
+		{
+			name:     "an IPv6 piece and an empty one",
+			networks: []string{"2001:db8::/126", "", "192.0.2.0/31"},
+			hosts:    map[string][]string{"192.0.2.0": {}, "192.0.2.1": {"example.org"}},
+			expect:   []string{"example.org reverse ip 192.0.2.0/31 | 192.0.2.1"},
+			asked:    []string{"192.0.2.0", "192.0.2.1"},
+		},
+		{name: "no pieces", expect: []string{}, asked: []string{}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := &reverseIpServer{hosts: testCase.hosts}
+
+			found, err := data.finder(t, testCase.pointers, testCase.options...).ReverseNetworks(
+				t.Context(),
+				testCase.networks,
+			)
+			if err != nil {
+				t.Fatalf("%s: unexpected error: %v", testCase.name, err)
+			}
+
+			if got := reasons(found); !slices.Equal(got, testCase.expect) {
+				t.Errorf("%s: expected\n%q\ngot\n%q", testCase.name, testCase.expect, got)
+			}
+
+			if got := data.questions(); !slices.Equal(got, testCase.asked) {
+				t.Errorf("%s: expected the addresses asked about %q, got %q", testCase.name, testCase.asked, got)
+			}
+		})
+	}
+
+	if _, err := NewFinder().ReverseNetworks(t.Context(), []string{"192.0.2.0/30", "not a network"}); err == nil {
+		t.Error("expected an unreadable piece to be an error")
+	}
+}
+
+func TestReverseIpConfigured(t *testing.T) {
+	t.Parallel()
+
+	var nilFinder *Finder
+
+	testCases := []struct {
+		name   string
+		finder *Finder
+		expect bool
+	}{
+		{name: "a key", finder: NewFinder(related_config.WithHackerTargetApiKey("the-key")), expect: true},
+		{name: "no key", finder: NewFinder()},
+		{name: "no finder", finder: nilFinder},
+	}
+
+	for _, testCase := range testCases {
+		if got := testCase.finder.ReverseIpConfigured(); got != testCase.expect {
+			t.Errorf("%s: expected %v, got %v", testCase.name, testCase.expect, got)
+		}
 	}
 }
 

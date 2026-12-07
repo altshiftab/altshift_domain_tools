@@ -299,7 +299,16 @@ serves. Reverse DNS is free; the reverse-IP lookup is metered, at five hundred c
 smallest plan, so a network of up to `DefaultMaxNetworkAddresses` (64) is asked about whole and a
 larger one only at its first named addresses, up to the same number. The allowance running out stops
 the walk and comes back as `hackertarget.ErrQuotaExceeded`, alongside what was found before it. Only
-IPv4 is walked, and nothing larger than a /16.
+IPv4 is walked, and nothing larger than a /16. Without a key, the walk reads reverse DNS alone and
+says so with an error; `ReverseIpConfigured` tells a caller beforehand.
+
+```go
+domains, err = relatedFinder.ReverseNetworks(ctx, []string{"192.0.2.0/25", "192.0.2.128/26"})
+```
+
+`ReverseNetworks` walks the pieces of one network -- what is left of it once the parts somebody
+refused are cut out -- as the network whole would be walked: one budget of reverse-IP lookups and
+one /16 limit for them all, rather than one each. Each reason names the piece its address is in.
 
 Everything either finds is `ConfidenceWeak`. A record carries the addresses of whoever filled it in
 -- holder, provider, abuse desk -- without saying which is which, and an address in a hosting range
