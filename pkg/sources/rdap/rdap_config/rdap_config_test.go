@@ -19,7 +19,8 @@ func TestNew(t *testing.T) {
 		t.Fatal("expected a config, got nil")
 	}
 	if empty.BaseUrl != nil || empty.NameSuffix != "" || empty.MaxNames != 0 ||
-		empty.MaxEntities != 0 || len(empty.FetchOptions) != 0 {
+		empty.MaxEntities != 0 || len(empty.FetchOptions) != 0 ||
+		empty.Ipv4BootstrapUrl != nil || empty.Ipv6BootstrapUrl != nil {
 		t.Errorf("expected everything unset, got %+v", empty)
 	}
 
@@ -28,8 +29,13 @@ func TestNew(t *testing.T) {
 		t.Error("expected a nil option to be skipped")
 	}
 
+	ipv4BootstrapUrl := &url.URL{Scheme: "https", Host: "bootstrap.example.test", Path: "/ipv4.json"}
+	ipv6BootstrapUrl := &url.URL{Scheme: "https", Host: "bootstrap.example.test", Path: "/ipv6.json"}
+
 	config := New(
 		WithBaseUrl(baseUrl),
+		WithIpv4BootstrapUrl(ipv4BootstrapUrl),
+		WithIpv6BootstrapUrl(ipv6BootstrapUrl),
 		WithNameSuffix("*"),
 		WithMaxNames(4),
 		WithMaxEntities(7),
@@ -41,6 +47,9 @@ func TestNew(t *testing.T) {
 
 	if config.BaseUrl != baseUrl {
 		t.Errorf("expected the base url to be taken, got %v", config.BaseUrl)
+	}
+	if config.Ipv4BootstrapUrl != ipv4BootstrapUrl || config.Ipv6BootstrapUrl != ipv6BootstrapUrl {
+		t.Errorf("expected the bootstrap urls to be taken, got %+v", config)
 	}
 	// The suffix is a setting because the registries do not agree on how a name search matches.
 	if config.NameSuffix != "*" {

@@ -12,6 +12,14 @@ type Config struct {
 	// registries answer, and which of them is being asked is the whole of what distinguishes two
 	// clients.
 	BaseUrl *url.URL
+	// Ipv4BootstrapUrl and Ipv6BootstrapUrl are where a client without a base URL learns which
+	// registry answers for an address (RFC 9224). Nil is IANA's own lists.
+	//
+	// Only the network lookup reads them. A party is searched for at a registry somebody chose, but an
+	// address belongs to whichever registry holds it, and the caller asking about a range rarely knows
+	// which that is.
+	Ipv4BootstrapUrl *url.URL
+	Ipv6BootstrapUrl *url.URL
 
 	// NameSuffix is appended to a name before it is searched for.
 	//
@@ -52,6 +60,18 @@ func New(options ...Option) *Config {
 func WithBaseUrl(baseUrl *url.URL) Option {
 	return func(config *Config) {
 		config.BaseUrl = baseUrl
+	}
+}
+
+func WithIpv4BootstrapUrl(bootstrapUrl *url.URL) Option {
+	return func(config *Config) {
+		config.Ipv4BootstrapUrl = bootstrapUrl
+	}
+}
+
+func WithIpv6BootstrapUrl(bootstrapUrl *url.URL) Option {
+	return func(config *Config) {
+		config.Ipv6BootstrapUrl = bootstrapUrl
 	}
 }
 

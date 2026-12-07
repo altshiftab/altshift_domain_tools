@@ -31,6 +31,29 @@ import (
 // addresses of different families, or an end before the start.
 var ErrMalformedRange = errors.New("malformed range")
 
+// Parse reads a network as a caller writes one: in CIDR notation, or as a single address, which is a
+// network of one. A prefix written from inside the network -- 192.0.2.77/24 -- is read as the network
+// it names.
+func Parse(text string) (netip.Prefix, error) {
+	text = strings.TrimSpace(text)
+
+	if strings.Contains(text, "/") {
+		prefix, err := netip.ParsePrefix(text)
+		if err != nil {
+			return netip.Prefix{}, altshiftErrors.NewWithTrace(fmt.Errorf("netip parse prefix: %w", err), text)
+		}
+
+		return prefix.Masked(), nil
+	}
+
+	address, err := netip.ParseAddr(text)
+	if err != nil {
+		return netip.Prefix{}, altshiftErrors.NewWithTrace(fmt.Errorf("netip parse addr: %w", err), text)
+	}
+
+	return netip.PrefixFrom(address, address.BitLen()), nil
+}
+
 // Cover returns the prefixes that cover the range from the first address to the last, exactly.
 func Cover(first netip.Addr, last netip.Addr) ([]netip.Prefix, error) {
 	// The zone is dropped rather than rejected: a scoped address is the same address, and keeping

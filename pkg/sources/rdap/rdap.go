@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/altshiftab/altshift_domain_tools/pkg/asn"
 	"github.com/altshiftab/altshift_domain_tools/pkg/cidr"
@@ -114,6 +115,18 @@ type (
 		VcardArray []any      `json:"vcardArray,omitzero"`
 		Networks   []*network `json:"networks,omitzero"`
 		Autnums    []*autnum  `json:"autnums,omitzero"`
+		// Roles, Remarks and Entities are what a party carries where it is written on a network: what
+		// it is to the network, what was written about it, and the contacts it has in turn.
+		Roles    []string  `json:"roles,omitzero"`
+		Remarks  []*remark `json:"remarks,omitzero"`
+		Entities []*entity `json:"entities,omitzero"`
+	}
+
+	// remark is free text written on an object, a title and its lines. A registry renders the
+	// description and remarks of its own database as these.
+	remark struct {
+		Title       string   `json:"title,omitzero"`
+		Description []string `json:"description,omitzero"`
 	}
 
 	autnum struct {
@@ -132,6 +145,11 @@ type (
 		// registry here carries. It is preferred to the two addresses because it is the server's own
 		// answer rather than one worked out from them.
 		Cidr0Cidrs []*cidr0 `json:"cidr0_cidrs,omitzero"`
+		// Type, Remarks and Entities are what a network read in its own right carries: the
+		// registry's status for it, the free text written on it, and the parties it names.
+		Type     string    `json:"type,omitzero"`
+		Remarks  []*remark `json:"remarks,omitzero"`
+		Entities []*entity `json:"entities,omitzero"`
 	}
 
 	cidr0 struct {
@@ -144,10 +162,20 @@ type (
 type Client struct {
 	baseUrl *url.URL
 	config  *rdap_config.Config
+
+	mutex sync.Mutex
+	// ipv4Servers and ipv6Servers are which registry answers for which addresses, read from the
+	// bootstrap lists the first time a network is looked up without a base URL. A failed read is not
+	// kept, so the next lookup tries again.
+	ipv4Servers []*server
+	ipv6Servers []*server
 }
 
-// NewClient builds a client for one registry's server. A client without a base URL answers every
-// call with an error, there being no server it could sensibly mean.
+// NewClient builds a client for one registry's server.
+//
+// A client without a base URL answers the party searches with an error, there being no registry it
+// could sensibly mean. It does look networks up: an address belongs to whichever registry holds it,
+// which the bootstrap lists say.
 func NewClient(options ...rdap_config.Option) *Client {
 	config := rdap_config.New(options...)
 
@@ -231,6 +259,41 @@ func vcardProperty(card []any, name string) string {
 	}
 
 	return ""
+}
+
+// vcardProperties is every value written for a property on a contact card, in the order written.
+//
+// A card holds several addresses as readily as one -- a role's mailbox and a person's -- and a caller
+// collecting addresses wants all of them, where one reading the card's name wants the first.
+func vcardProperties(card []any, name string) []string {
+	if len(card) < 2 {
+		return nil
+	}
+
+	properties, ok := card[1].([]any)
+	if !ok {
+		return nil
+	}
+
+	values := make([]string, 0)
+
+	for _, item := range properties {
+		property, ok := item.([]any)
+		if !ok || len(property) < 4 {
+			continue
+		}
+
+		propertyName, ok := property[0].(string)
+		if !ok || !strings.EqualFold(propertyName, name) {
+			continue
+		}
+
+		if value, ok := property[3].(string); ok && value != "" {
+			values = append(values, value)
+		}
+	}
+
+	return values
 }
 
 // networks expresses the allocation as CIDR.
@@ -331,12 +394,19 @@ func convert(found *entity) (*Entity, error) {
 }
 
 func (client *Client) requestUrl(path string, segments ...string) (string, error) {
-	if client.baseUrl == nil {
+	return joinUrl(client.baseUrl, path, segments...)
+}
+
+// joinUrl is the address of a path under a server's base URL.
+func joinUrl(baseUrl *url.URL, path string, segments ...string) (string, error) {
+	if baseUrl == nil {
 		return "", altshiftErrors.NewWithTrace(nil_error.New("base url"))
 	}
 
-	requestUrl := *client.baseUrl
-	requestUrl.Path += path
+	requestUrl := *baseUrl
+	// A base URL from a bootstrap list ends in a slash, and one given to the client does not; the
+	// path begins with one either way.
+	requestUrl.Path = strings.TrimSuffix(requestUrl.Path, "/") + path
 
 	// Escaped one at a time, so that a slash inside a segment stays a part of it.
 	var builder strings.Builder

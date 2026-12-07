@@ -350,3 +350,46 @@ func TestReverseZones(t *testing.T) {
 		t.Errorf("expected the v4 zones, got %v", got)
 	}
 }
+
+func TestParse(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		written string
+		expect  string
+		fails   bool
+	}{
+		{name: "a range", written: "192.0.2.0/24", expect: "192.0.2.0/24"},
+		{name: "a range written from inside it", written: "192.0.2.77/24", expect: "192.0.2.0/24"},
+		{name: "an address", written: "192.0.2.7", expect: "192.0.2.7/32"},
+		{name: "an IPv6 range", written: "2001:db8::/32", expect: "2001:db8::/32"},
+		{name: "an IPv6 address", written: "2001:db8::1", expect: "2001:db8::1/128"},
+		{name: "space around it", written: " 192.0.2.0/24 ", expect: "192.0.2.0/24"},
+		{name: "not an address", written: "example.com", fails: true},
+		{name: "a bad length", written: "192.0.2.0/33", fails: true},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			prefix, err := Parse(testCase.written)
+			if testCase.fails {
+				if err == nil {
+					t.Errorf("%s: expected an error, got %v", testCase.name, prefix)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("%s: unexpected error: %v", testCase.name, err)
+			}
+
+			if prefix.String() != testCase.expect {
+				t.Errorf("%s: expected %s, got %s", testCase.name, testCase.expect, prefix)
+			}
+		})
+	}
+}
