@@ -178,3 +178,15 @@ type NameServerResolver interface {
 type AddressResolver interface {
 	LookupIP(ctx context.Context, network string, host string) ([]net.IP, error)
 }
+
+// PointerResolver reads the names an address is given in reverse DNS.
+//
+// The fourth narrow interface, asked by the walk over a network's addresses: which names its holder
+// gave them. Nothing else here asks it.
+//
+// net.DefaultResolver satisfies this as it stands, which is what a caller holding no client gets.
+//
+// An implementation must be safe for concurrent use: the walk asks it about many addresses at once.
+type PointerResolver interface {
+	LookupAddr(ctx context.Context, address string) ([]string, error)
+}

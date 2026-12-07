@@ -30,6 +30,8 @@ import (
 	"github.com/altshiftab/altshift_domain_tools/pkg/resolver"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/hackertarget"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/rdap"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/rdap/rdap_config"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml"
 	whoisXmlTypes "github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml/types"
 	altshiftContext "github.com/altshiftab/utils_go/pkg/context"
@@ -334,6 +336,7 @@ type Finder struct {
 	whoisXml           *whoisxml.Client
 	hackerTarget       *hackertarget.Client
 	internetstiftelsen *internetstiftelsen.Client
+	rdap               *rdap.Client
 	config             *related_config.Config
 }
 
@@ -357,10 +360,19 @@ func NewFinder(options ...related_config.Option) *Finder {
 		internetstiftelsenClient = internetstiftelsen.NewClient()
 	}
 
+	// Built with the finder's options rather than given them per call, because the registry's own
+	// list of which registry holds what is read once and kept, and a caller's client has to apply to
+	// that read as well.
+	rdapClient := config.Rdap
+	if rdapClient == nil {
+		rdapClient = rdap.NewClient(rdap_config.WithFetchOptions(config.FetchOptions...))
+	}
+
 	return &Finder{
 		whoisXml:           whoisXmlClient,
 		hackerTarget:       hackerTargetClient,
 		internetstiftelsen: internetstiftelsenClient,
+		rdap:               rdapClient,
 		config:             config,
 	}
 }
@@ -907,8 +919,6 @@ func (finder *Finder) ReverseIp(
 	// slices.Concat rather than append: the addresses are queried concurrently off this slice.
 	fetchOptions := slices.Concat(finder.config.FetchOptions, options)
 
-	limit := finder.sharedHostingDomainLimit()
-
 	var (
 		gathered  results
 		waitGroup sync.WaitGroup
@@ -923,35 +933,45 @@ func (finder *Finder) ReverseIp(
 				return
 			}
 
-			// An address everyone is on says nothing about who owns what.
-			registered := registeredDomainNames(names)
-			if len(registered) > limit {
-				return
-			}
-
-			found := make([]*Domain, 0, len(registered))
-			for _, name := range registered {
-				if name == "" || name == domainName {
-					continue
-				}
-				if providersOwn(name) {
-					continue
-				}
-
-				found = append(found, &Domain{
-					Domain:           name,
-					RegisteredDomain: name,
-					Inferences: []*inference.Inference{
-						inference.New(MethodReverseIp, ReverseIpConfidence, address.String()),
-					},
-				})
-			}
-
-			gathered.collect(found)
+			gathered.collect(finder.addressDomains(names, domainName, address.String()))
 		})
 	}
 
 	waitGroup.Wait()
 
 	return gathered.finish(ctx, len(addresses), "An error occurred when looking up an address's other domains.")
+}
+
+// addressDomains reads what the reverse-IP lookup said about one address: the registrations behind
+// the names, less the one asked about and the providers' own, or nothing at all where the address is
+// shared hosting. via is what each domain's inference names as the steps.
+//
+// It is shared by the lookup from a domain and the lookup from a network, which ask about addresses
+// they reached differently and must judge the answers the same way.
+func (finder *Finder) addressDomains(names []string, exclude string, via ...string) []*Domain {
+	// An address everyone is on says nothing about who owns what.
+	registered := registeredDomainNames(names)
+	if len(registered) > finder.sharedHostingDomainLimit() {
+		return nil
+	}
+
+	found := make([]*Domain, 0, len(registered))
+	for _, name := range registered {
+		if name == "" || name == exclude {
+			continue
+		}
+		if providersOwn(name) {
+			continue
+		}
+
+		found = append(found, &Domain{
+			Domain:           name,
+			RegisteredDomain: name,
+			Inferences: []*inference.Inference{
+				inference.New(MethodReverseIp, ReverseIpConfidence, via...),
+			},
+		})
+	}
+
+	return found
 }

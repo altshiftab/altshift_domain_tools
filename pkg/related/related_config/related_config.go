@@ -5,6 +5,7 @@ import (
 	"github.com/altshiftab/altshift_domain_tools/pkg/resolver"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/hackertarget"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/rdap"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml"
 	"github.com/altshiftab/utils_go/pkg/http/types/fetch_config"
 )
@@ -14,6 +15,9 @@ type Config struct {
 	WhoisXml           *whoisxml.Client
 	HackerTarget       *hackertarget.Client
 	Internetstiftelsen *internetstiftelsen.Client
+	// Rdap is what a network's registry record is read with. Nil is a client that finds the registry
+	// from the bootstrap lists, which is every registry rather than one.
+	Rdap *rdap.Client
 
 	// The keys the two paid sources need. Neither is anonymous; the registry's own search is.
 	WhoisXmlApiKey     string
@@ -51,6 +55,20 @@ type Config struct {
 	NameServerClusterSize int
 
 	// FetchOptions are passed to every source call, on top of whatever the clients were built with.
+	// PointerResolver reads the names a network's addresses are given in reverse DNS. Nil is the
+	// standard library's resolver.
+	PointerResolver resolver.PointerResolver
+
+	// MaxNetworkAddresses bounds how many of a network's addresses one search asks the reverse-IP
+	// lookup about. Zero is the default.
+	//
+	// It is a budget rather than a sanity bound. Each address is a call against a daily quota the
+	// nightly runs also draw on, so a network is never worth more of it than this.
+	MaxNetworkAddresses int
+	// MaxSweepAddresses bounds how large a network has its reverse DNS read address by address.
+	// Zero is the default.
+	MaxSweepAddresses int
+
 	FetchOptions []fetch_config.Option
 }
 
@@ -82,6 +100,30 @@ func WithHackerTarget(client *hackertarget.Client) Option {
 func WithInternetstiftelsen(client *internetstiftelsen.Client) Option {
 	return func(config *Config) {
 		config.Internetstiftelsen = client
+	}
+}
+
+func WithRdap(client *rdap.Client) Option {
+	return func(config *Config) {
+		config.Rdap = client
+	}
+}
+
+func WithPointerResolver(pointerResolver resolver.PointerResolver) Option {
+	return func(config *Config) {
+		config.PointerResolver = pointerResolver
+	}
+}
+
+func WithMaxNetworkAddresses(limit int) Option {
+	return func(config *Config) {
+		config.MaxNetworkAddresses = limit
+	}
+}
+
+func WithMaxSweepAddresses(limit int) Option {
+	return func(config *Config) {
+		config.MaxSweepAddresses = limit
 	}
 }
 

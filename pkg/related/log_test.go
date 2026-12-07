@@ -173,6 +173,49 @@ func TestLogLineShapes(t *testing.T) {
 			strings: map[string]string{"domain": "private.se"},
 		},
 		{
+			name: "a network too large to walk is logged as an object",
+			run: func(t *testing.T) {
+				data := &reverseIpServer{}
+				finder := data.finder(t, stubPointerResolver{}, related_config.WithMaxSweepAddresses(4))
+				if _, err := finder.ReverseNetwork(t.Context(), "192.0.2.0/29"); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "A network is too large to walk address by address, so its reverse DNS and reverse IP were not read.",
+			strings: map[string]string{"network_range.network": "192.0.2.0/29"},
+			numbers: map[string]float64{"network_range.addresses": 8, "network_range.limit": 4},
+		},
+		{
+			name: "a network with more named addresses than the budget is logged as an object",
+			run: func(t *testing.T) {
+				data := &reverseIpServer{hosts: map[string][]string{"192.0.2.1": {}, "192.0.2.2": {}}}
+				finder := data.finder(
+					t,
+					stubPointerResolver{"192.0.2.1": {"a.example.com"}, "192.0.2.2": {"b.example.com"}, "192.0.2.3": {"c.example.com"}},
+					related_config.WithMaxNetworkAddresses(2),
+				)
+				if _, err := finder.ReverseNetwork(t.Context(), "192.0.2.0/29"); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "A network has more named addresses than the reverse-IP lookup may be asked about, so only the first of them were.",
+			strings: map[string]string{"network_range.network": "192.0.2.0/29"},
+			numbers: map[string]float64{"network_range.named_addresses": 3, "network_range.limit": 2},
+		},
+		{
+			// A resolver failing is not an address without a name, and is counted apart from one.
+			name: "reverse DNS lookups that failed are counted as an object",
+			run: func(t *testing.T) {
+				data := &reverseIpServer{hosts: map[string][]string{"192.0.2.0": {}, "192.0.2.1": {}}}
+				finder := data.finder(t, failingPointerResolver{})
+				if _, err := finder.ReverseNetwork(t.Context(), "192.0.2.0/31"); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "Some of a network's addresses could not have their reverse DNS read, and were taken to have no name.",
+			numbers: map[string]float64{"network_range.addresses": 2, "network_range.failed_lookups": 2},
+		},
+		{
 			name: "an unregistered domain is logged with the domain",
 			run: func(t *testing.T) {
 				if _, err := registryFinder(t, newRegistryStandIn()).ReverseOrganizationNumber(t.Context(), "unregistered.se"); err != nil {

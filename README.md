@@ -18,12 +18,12 @@ What can be learned about a domain from outside it.
 | `pkg/sources/ripe` | Registry contacts and their allocations, for Europe and around it |
 | `pkg/sources/arin` | The same, for North America |
 | `pkg/sources/whois` | Inverse queries over port 43, for the registries with nothing better |
-| `pkg/sources/rdap` | Parties by name, for the same |
+| `pkg/sources/rdap` | Parties by name, for the same; and any registry's record of a network |
 | `pkg/sources/ripestat` | What a network authorises and announces |
 | `pkg/asn` | An autonomous system number, written the one way |
 | `pkg/network_range/reverse` | Whose reverse DNS is this block delegated to? |
-| `pkg/cidr` | An address range as the prefixes that cover it |
-| `pkg/email` | Is this registered address at the domain? |
+| `pkg/cidr` | An address range as the prefixes that cover it, and a network as written |
+| `pkg/email` | Is this registered address at the domain? Which addresses does this text name? |
 | `pkg/organization` | Is this party's name worth searching a registry on? |
 | `pkg/inference` | How something was found, and what that is worth |
 | `pkg/resolver` | Does this name resolve, where does it point, and why not |
@@ -275,6 +275,35 @@ is on such a provider gets no corroboration for the domains that genuinely sit b
 On `kivra.com` the split is the useful one: the nineteen domains its brand-protection registrar
 holds -- the country registrations and the typo defensives alike -- rise to 4, and the three that
 merely contain the word `kivra` stay at 3.
+
+### From a network
+
+The other direction: a range somebody has confirmed as the party's, and the domains it leads to.
+
+```go
+domains, err := relatedFinder.NetworkContacts(ctx, "192.0.2.0/24")
+domains, err = relatedFinder.ReverseNetwork(ctx, "192.0.2.0/24")
+```
+
+`NetworkContacts` reads the network's registry record over RDAP -- whichever registry holds it,
+found from IANA's bootstrap lists, every registry redirecting a question about space another holds
+-- and takes the domain of every e-mail address on it: on the contacts' cards, the contacts of those
+contacts (where ARIN keeps them), and the free text of the network and its contacts. The free text
+matters as much as the fields. A provider's assignment to a customer inherits the provider's abuse
+contact from the allocation and names the customer's own abuse address in its description, so the
+field alone finds the provider and never the customer. Free-mail providers, the registries and the
+providers `ReverseIp` already leaves out are dropped as nobody's domain in particular.
+
+`ReverseNetwork` reads the reverse DNS of every address, and asks the reverse-IP lookup what each
+serves. Reverse DNS is free; the reverse-IP lookup is metered, at five hundred calls a day on the
+smallest plan, so a network of up to `DefaultMaxNetworkAddresses` (64) is asked about whole and a
+larger one only at its first named addresses, up to the same number. The allowance running out stops
+the walk and comes back as `hackertarget.ErrQuotaExceeded`, alongside what was found before it. Only
+IPv4 is walked, and nothing larger than a /16.
+
+Everything either finds is `ConfidenceWeak`. A record carries the addresses of whoever filled it in
+-- holder, provider, abuse desk -- without saying which is which, and an address in a hosting range
+serves the host's customers. The answers are leads for a person to judge, not attributions.
 
 ## Network ranges
 
