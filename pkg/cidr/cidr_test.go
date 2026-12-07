@@ -366,6 +366,12 @@ func TestParse(t *testing.T) {
 		{name: "an IPv6 range", written: "2001:db8::/32", expect: "2001:db8::/32"},
 		{name: "an IPv6 address", written: "2001:db8::1", expect: "2001:db8::1/128"},
 		{name: "space around it", written: " 192.0.2.0/24 ", expect: "192.0.2.0/24"},
+		// An IPv4 address written as IPv6 is the IPv4 address, so that it is walked and matched as one.
+		{name: "an IPv4-mapped address", written: "::ffff:192.0.2.7", expect: "192.0.2.7/32"},
+		{name: "an IPv4-mapped range", written: "::ffff:192.0.2.0/120", expect: "192.0.2.0/24"},
+		{name: "an IPv4-mapped range written from inside it", written: "::ffff:192.0.2.77/120", expect: "192.0.2.0/24"},
+		// Wider than the mapped space, it is an IPv6 range that happens to cover it.
+		{name: "a range wider than the mapped space", written: "::ffff:0.0.0.0/95", expect: "::fffe:0:0/95"},
 		{name: "not an address", written: "example.com", fails: true},
 		{name: "a bad length", written: "192.0.2.0/33", fails: true},
 	}

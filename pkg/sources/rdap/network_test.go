@@ -203,6 +203,58 @@ func TestContacts(t *testing.T) {
 	}
 }
 
+// TestContactsNamedTwice holds what one party mentioned twice on a record keeps. A registry may
+// mention a party first as a stub, its handle and roles beneath the organisation it belongs to, and
+// give its card only where it lists it in full; or the other way round.
+func TestContactsNamedTwice(t *testing.T) {
+	t.Parallel()
+
+	const stub = `{"handle": "DESK-TEST", "roles": ["technical"]}`
+	const full = `{"handle": "DESK-TEST", "roles": ["abuse"],
+		"vcardArray": ["vcard", [["version", {}, "text", "4.0"], ["fn", {}, "text", "Example Desk"], ["kind", {}, "text", "Group"],
+			["email", {}, "text", "abuse@example.org"]]],
+		"remarks": [{"description": ["Escalations to noc@example.org"]}]}`
+
+	testCases := []struct {
+		name     string
+		entities string
+	}{
+		{name: "the stub first", entities: stub + ", " + full},
+		{name: "the card first", entities: full + ", " + stub},
+		// The same card twice adds nothing to it.
+		{name: "the card twice", entities: stub + ", " + full + ", " + full},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			found := readNetwork(t, `{"handle": "NET-TEST", "entities": [`+testCase.entities+`]}`).Contacts
+			if len(found) != 1 {
+				t.Fatalf("%s: expected one party, got %d", testCase.name, len(found))
+			}
+
+			contact := found[0]
+
+			if expect := []string{"abuse", "technical"}; !slices.Equal(contact.Roles, expect) {
+				t.Errorf("%s: expected the roles of both mentions %q, got %q", testCase.name, expect, contact.Roles)
+			}
+
+			if contact.Name != "Example Desk" || contact.Kind != "group" {
+				t.Errorf("%s: expected the card read, got %+v", testCase.name, contact)
+			}
+
+			if expect := []string{"abuse@example.org"}; !slices.Equal(contact.Emails, expect) {
+				t.Errorf("%s: expected the card's address once, got %q", testCase.name, contact.Emails)
+			}
+
+			if expect := []string{"Escalations to noc@example.org"}; !slices.Equal(contact.Remarks, expect) {
+				t.Errorf("%s: expected the remarks once, got %q", testCase.name, contact.Remarks)
+			}
+		})
+	}
+}
+
 func TestNetworkFromTheClientsServer(t *testing.T) {
 	t.Parallel()
 
@@ -241,22 +293,31 @@ func TestNetworkFromTheClientsServer(t *testing.T) {
 type registries struct {
 	server     *httptest.Server
 	bootstraps atomic.Int32
-	failFirst  bool
-	asked      []string
+	// first is how the list answers the first time it is read: as it should where empty, and
+	// otherwise with a failure ("failing") or with no registries in it ("empty").
+	first string
+	asked []string
 }
 
-func newRegistries(t *testing.T, failFirst bool) *registries {
+func newRegistries(t *testing.T, first string) *registries {
 	t.Helper()
 
-	data := &registries{failFirst: failFirst}
+	data := &registries{first: first}
 
 	data.server = httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.URL.Path == "/ipv4.json":
-			if data.bootstraps.Add(1) == 1 && data.failFirst {
-				writer.WriteHeader(http.StatusServiceUnavailable)
+			if data.bootstraps.Add(1) == 1 {
+				switch data.first {
+				case "failing":
+					writer.WriteHeader(http.StatusServiceUnavailable)
 
-				return
+					return
+				case "empty":
+					_, _ = writer.Write([]byte(`{"services": []}`))
+
+					return
+				}
 			}
 
 			base := data.server.URL
@@ -322,7 +383,7 @@ func TestNetworkFromTheBootstrap(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			data := newRegistries(t, false)
+			data := newRegistries(t, "")
 
 			network, err := data.client(t).Network(context.Background(), testCase.network)
 			if err != nil {
@@ -348,22 +409,37 @@ func TestNetworkBootstrapRead(t *testing.T) {
 	t.Parallel()
 
 	// A list that could not be read is not kept, so the next lookup reads it again; one that was read
-	// is kept, so the lookup after that does not.
-	data := newRegistries(t, true)
-	client := data.client(t)
-
-	if _, err := client.Network(context.Background(), "192.0.3.0/24"); err == nil {
-		t.Fatal("expected the failed list to be an error")
+	// is kept, so the lookup after that does not. A list with no registries in it is a list that could
+	// not be read: kept, it would say for good that no registry holds anything.
+	testCases := []struct {
+		name  string
+		first string
+	}{
+		{name: "a failed read", first: "failing"},
+		{name: "an empty list", first: "empty"},
 	}
 
-	for range 2 {
-		if network, err := client.Network(context.Background(), "192.0.3.0/24"); err != nil || network == nil {
-			t.Fatalf("expected the second read to answer, got %v, %v", network, err)
-		}
-	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 
-	if got := data.bootstraps.Load(); got != 2 {
-		t.Errorf("expected the list read twice, got %d", got)
+			data := newRegistries(t, testCase.first)
+			client := data.client(t)
+
+			if _, err := client.Network(context.Background(), "192.0.3.0/24"); err == nil {
+				t.Fatalf("%s: expected the first lookup to be an error", testCase.name)
+			}
+
+			for range 2 {
+				if network, err := client.Network(context.Background(), "192.0.3.0/24"); err != nil || network == nil {
+					t.Fatalf("%s: expected the second read to answer, got %v, %v", testCase.name, network, err)
+				}
+			}
+
+			if got := data.bootstraps.Load(); got != 2 {
+				t.Errorf("%s: expected the list read twice, got %d", testCase.name, got)
+			}
+		})
 	}
 }
 

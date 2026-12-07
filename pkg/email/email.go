@@ -26,7 +26,7 @@ import (
 // digits and hyphens, ending in a top-level domain that is letters or punycode -- which is also what
 // keeps the full stop ending a sentence out of the address it follows.
 var addressPattern = regexp.MustCompile(
-	`[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,63})\b`,
+	`[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:(?i:xn--)[A-Za-z0-9-]{1,59}|[A-Za-z]{2,63})\b`,
 )
 
 // Domain is the domain an address is at, in lower case and without a trailing dot, or the empty

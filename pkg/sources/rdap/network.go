@@ -206,11 +206,26 @@ func contacts(entities []*entity) []*Contact {
 			}
 
 			// A party without a handle cannot be told from another, so each such one is its own.
+			//
+			// One named twice is one party, and what each mention says of it is kept: a registry may
+			// mention a party first as a stub -- its handle and its roles, under the organisation it
+			// belongs to -- and give its card only where it lists it in full.
 			existing, ok := byHandle[item.Handle]
 			if ok && item.Handle != "" {
 				existing.Roles = append(existing.Roles, roles...)
 				slices.Sort(existing.Roles)
 				existing.Roles = slices.Compact(existing.Roles)
+
+				if existing.Name == "" {
+					existing.Name = vcardProperty(item.VcardArray, "fn")
+				}
+
+				if existing.Kind == "" {
+					existing.Kind = strings.ToLower(vcardProperty(item.VcardArray, "kind"))
+				}
+
+				existing.Emails = appendNew(existing.Emails, vcardProperties(item.VcardArray, "email")...)
+				existing.Remarks = appendNew(existing.Remarks, remarkLines(item.Remarks)...)
 			} else {
 				slices.Sort(roles)
 
@@ -236,6 +251,17 @@ func contacts(entities []*entity) []*Contact {
 	walk(entities, 1)
 
 	return found
+}
+
+// appendNew appends the values not already there, in order.
+func appendNew(values []string, more ...string) []string {
+	for _, value := range more {
+		if !slices.Contains(values, value) {
+			values = append(values, value)
+		}
+	}
+
+	return values
 }
 
 // servers returns which registry answers for which addresses of the family, reading the list the
@@ -305,6 +331,13 @@ func (client *Client) servers(ctx context.Context, ipv6 bool, options []fetch_co
 
 			found = append(found, &server{prefix: prefix.Masked(), baseUrl: baseUrl})
 		}
+	}
+
+	// A list with nothing in it is not kept. Kept, it would answer every later lookup with "no
+	// registry holds this" for as long as the process lived, which is a broken read passing for an
+	// answer.
+	if len(found) == 0 {
+		return nil, altshiftErrors.NewWithTrace(empty_error.New("bootstrap services"), bootstrapUrl)
 	}
 
 	if ipv6 {

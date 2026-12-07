@@ -34,6 +34,9 @@ var ErrMalformedRange = errors.New("malformed range")
 // Parse reads a network as a caller writes one: in CIDR notation, or as a single address, which is a
 // network of one. A prefix written from inside the network -- 192.0.2.77/24 -- is read as the network
 // it names.
+//
+// A v4-in-v6 network is read as the v4 network it is, as Cover reads its addresses: ::ffff:192.0.2.1
+// is 192.0.2.1, and a caller asking which family a network is should not be told IPv6 about it.
 func Parse(text string) (netip.Prefix, error) {
 	text = strings.TrimSpace(text)
 
@@ -43,6 +46,12 @@ func Parse(text string) (netip.Prefix, error) {
 			return netip.Prefix{}, altshiftErrors.NewWithTrace(fmt.Errorf("netip parse prefix: %w", err), text)
 		}
 
+		// The mapping takes the first 96 bits, so only a prefix at least that long has a v4 network
+		// in it; a shorter one spans more than the mapped space and stays as it is.
+		if address := prefix.Addr(); address.Is4In6() && prefix.Bits() >= 96 {
+			return netip.PrefixFrom(address.Unmap(), prefix.Bits()-96).Masked(), nil
+		}
+
 		return prefix.Masked(), nil
 	}
 
@@ -50,6 +59,8 @@ func Parse(text string) (netip.Prefix, error) {
 	if err != nil {
 		return netip.Prefix{}, altshiftErrors.NewWithTrace(fmt.Errorf("netip parse addr: %w", err), text)
 	}
+
+	address = address.Unmap()
 
 	return netip.PrefixFrom(address, address.BitLen()), nil
 }

@@ -121,6 +121,7 @@ func TestExtract(t *testing.T) {
 		{name: "a plus and a dot", text: "first.last+tag@example.com", expect: []string{"first.last+tag@example.com"}},
 		{name: "an underscore and a hyphen", text: "noc_team-1@example-group.test", expect: []string{"noc_team-1@example-group.test"}},
 		{name: "a punycode top-level domain", text: "info@example.xn--p1ai", expect: []string{"info@example.xn--p1ai"}},
+		{name: "a punycode top-level domain in capitals", text: "INFO@EXAMPLE.XN--P1AI", expect: []string{"info@example.xn--p1ai"}},
 		{
 			name:   "dots taken in from the punctuation before it",
 			text:   "(...abuse@example.com)",
