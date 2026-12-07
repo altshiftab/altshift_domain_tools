@@ -54,7 +54,6 @@ type Config struct {
 	// sharing is taken to mean anything. Zero is the default.
 	NameServerClusterSize int
 
-	// FetchOptions are passed to every source call, on top of whatever the clients were built with.
 	// PointerResolver reads the names a network's addresses are given in reverse DNS. Nil is the
 	// standard library's resolver.
 	PointerResolver resolver.PointerResolver
@@ -69,6 +68,7 @@ type Config struct {
 	// Zero is the default.
 	MaxSweepAddresses int
 
+	// FetchOptions are passed to every source call, on top of whatever the clients were built with.
 	FetchOptions []fetch_config.Option
 }
 
