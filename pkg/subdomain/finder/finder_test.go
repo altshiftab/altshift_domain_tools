@@ -168,8 +168,8 @@ func TestPassiveSendsTheHackerTargetKey(t *testing.T) {
 			t.Parallel()
 
 			var (
-				queriesLock sync.Mutex
-				queries     []url.Values
+				requestsLock sync.Mutex
+				requests     []*http.Request
 			)
 
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -181,9 +181,9 @@ func TestPassiveSendsTheHackerTargetKey(t *testing.T) {
 					return
 				}
 
-				queriesLock.Lock()
-				queries = append(queries, request.URL.Query())
-				queriesLock.Unlock()
+				requestsLock.Lock()
+				requests = append(requests, request.Clone(request.Context()))
+				requestsLock.Unlock()
 
 				if _, err := writer.Write([]byte("mail.example.com,192.0.2.1\n")); err != nil {
 					t.Errorf("could not write: %v", err)
@@ -214,16 +214,17 @@ func TestPassiveSendsTheHackerTargetKey(t *testing.T) {
 				t.Errorf("%s: expected the host search's name, got %v", testCase.name, names)
 			}
 
-			queriesLock.Lock()
-			defer queriesLock.Unlock()
+			requestsLock.Lock()
+			defer requestsLock.Unlock()
 
-			if len(queries) != 1 {
-				t.Fatalf("%s: expected one host search, got %d", testCase.name, len(queries))
+			if len(requests) != 1 {
+				t.Fatalf("%s: expected one host search, got %d", testCase.name, len(requests))
 			}
-			if got := queries[0].Has("apikey"); got != testCase.expectKeyed {
-				t.Errorf("%s: expected an apikey parameter: %v, got %v", testCase.name, testCase.expectKeyed, queries[0])
+			header := requests[0].Header
+			if _, keyed := header[http.CanonicalHeaderKey(hackertarget.ApiKeyHeader)]; keyed != testCase.expectKeyed {
+				t.Errorf("%s: expected a key header: %v, got %v", testCase.name, testCase.expectKeyed, header)
 			}
-			if got := queries[0].Get("apikey"); got != testCase.expectApiKey {
+			if got := header.Get(hackertarget.ApiKeyHeader); got != testCase.expectApiKey {
 				t.Errorf("%s: expected the api key %q, got %q", testCase.name, testCase.expectApiKey, got)
 			}
 		})

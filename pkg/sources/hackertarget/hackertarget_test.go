@@ -68,8 +68,9 @@ func TestQuery(t *testing.T) {
 	}
 }
 
-// TestQueryHostSearchKey holds that the member's key reaches the request when there is one, and that
-// a search without one asks with no key at all rather than an empty one.
+// TestQueryHostSearchKey holds that the member's key reaches the request when there is one, in the
+// header rather than the URL a failed request's error quotes, and that a search without one asks
+// with no key at all rather than an empty one.
 func TestQueryHostSearchKey(t *testing.T) {
 	t.Parallel()
 
@@ -92,10 +93,14 @@ func TestQueryHostSearchKey(t *testing.T) {
 				if got := query.Get("q"); got != "example.com" {
 					t.Errorf("%s: expected the domain to be sent, got %q", testCase.name, got)
 				}
-				if query.Has("apikey") == testCase.expectKeyless {
-					t.Errorf("%s: expected an apikey parameter: %v, got %q", testCase.name, !testCase.expectKeyless, request.URL.RawQuery)
+				if query.Has("apikey") {
+					t.Errorf("%s: expected no key in the url, got %q", testCase.name, request.URL.RawQuery)
 				}
-				if got := query.Get("apikey"); got != testCase.expectApiKey {
+				_, keyed := request.Header[http.CanonicalHeaderKey(ApiKeyHeader)]
+				if keyed == testCase.expectKeyless {
+					t.Errorf("%s: expected a key header: %v, got %v", testCase.name, !testCase.expectKeyless, request.Header)
+				}
+				if got := request.Header.Get(ApiKeyHeader); got != testCase.expectApiKey {
 					t.Errorf("%s: expected the api key %q, got %q", testCase.name, testCase.expectApiKey, got)
 				}
 				if _, err := writer.Write([]byte("www.example.com,192.0.2.1\n")); err != nil {
@@ -187,6 +192,8 @@ func TestQueryReadsThePlainTextRefusals(t *testing.T) {
 			body:   "API count exceeded - Increase Quota with Membership",
 			expect: ErrQuotaExceeded,
 		},
+		// Capitalised, as the API writes it, where its other refusals are not.
+		{name: "a refused key", body: "Error invalid key\n", expect: ErrInvalidKey},
 	}
 
 	for _, testCase := range testCases {
@@ -200,7 +207,7 @@ func TestQueryReadsThePlainTextRefusals(t *testing.T) {
 			}))
 			defer server.Close()
 
-			_, err := serverClient(t, server).QueryHostSearch(t.Context(), "example.com", "")
+			_, err := serverClient(t, server).QueryHostSearch(t.Context(), "example.com", "the-key")
 			if err == nil {
 				t.Fatalf("%s: expected an error, got none", testCase.name)
 			}
@@ -246,7 +253,10 @@ func TestQueryReverseIp(t *testing.T) {
 		if got := query.Get("q"); got != "192.0.2.1" {
 			t.Errorf("expected the address to be sent, got %q", got)
 		}
-		if got := query.Get("apikey"); got != "the-key" {
+		if query.Has("apikey") {
+			t.Errorf("expected no key in the url, got %q", request.URL.RawQuery)
+		}
+		if got := request.Header.Get(ApiKeyHeader); got != "the-key" {
 			t.Errorf("expected the api key to be sent, got %q", got)
 		}
 		if _, err := writer.Write([]byte("example.com\nExample.net\n\n")); err != nil {
@@ -278,6 +288,43 @@ func TestQueryReverseIpRejectsIpv6(t *testing.T) {
 	var notIpv4Error *NotIpv4Error
 	if !errors.As(err, &notIpv4Error) {
 		t.Errorf("expected a NotIpv4Error, got %v", err)
+	}
+}
+
+// TestQueryReverseIpReadsThePlainTextRefusals holds that a refusal the API writes as a 200 and a
+// sentence is an error rather than a name the address serves.
+func TestQueryReverseIpReadsThePlainTextRefusals(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name   string
+		body   string
+		expect error
+	}{
+		{name: "an exhausted quota", body: "API count exceeded - Increase Quota with Membership", expect: ErrQuotaExceeded},
+		{name: "a bad search parameter", body: "error check your search parameter", expect: ErrBadSearchParameter},
+		{name: "a refused key", body: "Error invalid key\n", expect: ErrInvalidKey},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				if _, err := writer.Write([]byte(testCase.body)); err != nil {
+					t.Errorf("could not write: %v", err)
+				}
+			}))
+			defer server.Close()
+
+			names, err := serverClient(t, server).QueryReverseIp(t.Context(), net.ParseIP("192.0.2.1"), "the-key")
+			if !errors.Is(err, testCase.expect) {
+				t.Errorf("%s: expected %v, got %v", testCase.name, testCase.expect, err)
+			}
+			if len(names) != 0 {
+				t.Errorf("%s: expected no names, got %v", testCase.name, names)
+			}
+		})
 	}
 }
 

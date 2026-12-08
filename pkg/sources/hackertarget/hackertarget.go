@@ -10,6 +10,10 @@
 // comes from, which is a different budget and a much smaller one; the reverse IP lookup does not.
 // Either way the response carries the quota and how much of it the caller has spent, which is why
 // those are read and returned rather than discarded.
+//
+// The key is sent in a header rather than the query string the API also reads it from. A URL is
+// written into the error a failed request returns -- net/http quotes it whole, and so do the errors
+// here -- and from there into whatever log the caller keeps, where a header is not.
 package hackertarget
 
 import (
@@ -46,6 +50,9 @@ const (
 	ReverseIpPath  = "/reverseiplookup/"
 )
 
+// ApiKeyHeader is the header the member's key is sent in. A caller logging its requests masks it.
+const ApiKeyHeader = "X-API-Key" //nolint:gosec // G101: the name of a header, not a key.
+
 // The API reports these conditions as a plain-text body with a 200, so they are recognised by their
 // text rather than by a status code. The host search finding nothing is among them: it answers a
 // domain it knows no names under with a sentence rather than with no lines.
@@ -53,6 +60,7 @@ var (
 	noResultsBody          = []byte("no results found")
 	invalidHostBody        = []byte("error invalid host")
 	quotaExceededBody      = []byte("API count exceeded - Increase Quota with Membership")
+	invalidKeyBody         = []byte("error invalid key")
 	badSearchParameterBody = []byte("error check your search parameter")
 )
 
@@ -66,6 +74,9 @@ var (
 	ErrMalformedLine = errors.New("malformed line")
 	// ErrBadSearchParameter is the API rejecting what it was asked to look up.
 	ErrBadSearchParameter = errors.New("bad search parameter")
+	// ErrInvalidKey is the API refusing the key it was given. Like a spent allowance, it will not
+	// clear by retrying, and every further query with the key is refused the same way.
+	ErrInvalidKey = errors.New("invalid key")
 )
 
 // NotIpv4Error is an address the reverse IP lookup cannot take. The endpoint is IPv4 only, and an
@@ -120,6 +131,21 @@ func (client *Client) fetchOptions(
 	extra ...fetch_config.Option,
 ) []fetch_config.Option {
 	return slices.Concat(client.config.FetchOptions, options, extra)
+}
+
+// keyOptions sends the member's key, when there is one.
+func keyOptions(apiKey string) []fetch_config.Option {
+	if apiKey == "" {
+		return nil
+	}
+
+	return []fetch_config.Option{fetch_config.WithHeaders(map[string]string{ApiKeyHeader: apiKey})}
+}
+
+// isInvalidKey reads the API's refusal of a key, which it writes capitalised where its other
+// refusals are not.
+func isInvalidKey(trimmed []byte) bool {
+	return bytes.EqualFold(trimmed, invalidKeyBody)
 }
 
 // requestUrl builds a URL for one of the lookups.
@@ -193,17 +219,15 @@ func (client *Client) QueryHostSearch(
 		return nil, nil
 	}
 
-	query := url.Values{"q": []string{domain}}
-	if apiKey != "" {
-		query.Set("apikey", apiKey)
-	}
-
-	requestUrlString := client.requestUrl(HostSearchPath, query)
+	requestUrlString := client.requestUrl(HostSearchPath, url.Values{"q": []string{domain}})
 
 	httpResponse, responseBody, err := altshiftHttpUtils.Fetch(
 		ctx,
 		requestUrlString,
-		client.fetchOptions(options, fetch_config.WithMethod(http.MethodGet))...,
+		client.fetchOptions(options, slices.Concat(
+			[]fetch_config.Option{fetch_config.WithMethod(http.MethodGet)},
+			keyOptions(apiKey),
+		)...)...,
 	)
 	if err != nil {
 		return nil, altshiftErrors.New(fmt.Errorf("fetch: %w", err), requestUrlString)
@@ -218,6 +242,9 @@ func (client *Client) QueryHostSearch(
 	}
 	if bytes.Equal(trimmed, quotaExceededBody) {
 		return nil, altshiftErrors.NewWithTrace(ErrQuotaExceeded, domain)
+	}
+	if isInvalidKey(trimmed) {
+		return nil, altshiftErrors.NewWithTrace(ErrInvalidKey, domain)
 	}
 
 	header := httpResponse.Header
@@ -291,15 +318,15 @@ func (client *Client) QueryReverseIp(
 		return nil, altshiftErrors.NewWithTrace(&NotIpv4Error{IpAddress: ipAddress})
 	}
 
-	requestUrlString := client.requestUrl(
-		ReverseIpPath,
-		url.Values{"q": []string{ipv4.String()}, "apikey": []string{apiKey}},
-	)
+	requestUrlString := client.requestUrl(ReverseIpPath, url.Values{"q": []string{ipv4.String()}})
 
 	_, responseBody, err := altshiftHttpUtils.Fetch(
 		ctx,
 		requestUrlString,
-		client.fetchOptions(options, fetch_config.WithMethod(http.MethodGet))...,
+		client.fetchOptions(options, slices.Concat(
+			[]fetch_config.Option{fetch_config.WithMethod(http.MethodGet)},
+			keyOptions(apiKey),
+		)...)...,
 	)
 	if err != nil {
 		return nil, altshiftErrors.New(fmt.Errorf("fetch: %w", err), requestUrlString, ipv4)
@@ -309,6 +336,8 @@ func (client *Client) QueryReverseIp(
 	switch {
 	case bytes.Equal(trimmed, quotaExceededBody):
 		return nil, altshiftErrors.NewWithTrace(ErrQuotaExceeded)
+	case isInvalidKey(trimmed):
+		return nil, altshiftErrors.NewWithTrace(ErrInvalidKey)
 	case bytes.Equal(trimmed, badSearchParameterBody):
 		return nil, altshiftErrors.NewWithTrace(ErrBadSearchParameter, ipv4)
 	}

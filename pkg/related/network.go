@@ -452,8 +452,9 @@ func reverseDnsDomains(walk *networkWalk, addresses []netip.Addr, names map[neti
 //
 // The domains come back alongside an error rather than instead of it. The allowance running out
 // stops the walk and is returned as an error, wrapping hackertarget.ErrQuotaExceeded, with what was
-// found before it; every reverse-IP lookup failing is an error too, with what reverse DNS found. A
-// caller recording that a network was searched should not record it on either.
+// found before it, and so does the key being refused, wrapping hackertarget.ErrInvalidKey; every
+// reverse-IP lookup failing is an error too, with what reverse DNS found. A caller recording that a
+// network was searched should not record it on any of these.
 func (finder *Finder) ReverseNetwork(
 	ctx context.Context,
 	network string,
@@ -571,7 +572,7 @@ func (finder *Finder) ReverseIpConfigured() bool {
 }
 
 // reverseIpAddresses asks the reverse-IP lookup about each address, a few at a time, and stops when
-// the allowance runs out.
+// the allowance runs out or the key is refused.
 func (finder *Finder) reverseIpAddresses(
 	ctx context.Context,
 	walk *networkWalk,
@@ -586,8 +587,9 @@ func (finder *Finder) reverseIpAddresses(
 
 	var gathered results
 
-	// A group that cancels on the first error, and only the allowance running out is returned as one:
-	// every call after it would be refused the same way, while any other failure is one address's.
+	// A group that cancels on the first error, and only the allowance running out or the key being
+	// refused is returned as one: every call after either would be refused the same way, while any
+	// other failure is one address's.
 	group, groupCtx := altshiftErrgroup.WithContext(ctx)
 	group.SetLimit(reverseIpConcurrency)
 
@@ -599,12 +601,12 @@ func (finder *Finder) reverseIpAddresses(
 		group.Go(func() error {
 			names, err := finder.hackerTarget.QueryReverseIp(groupCtx, net.IP(address.AsSlice()), apiKey, fetchOptions...)
 			if err != nil {
-				if errors.Is(err, hackertarget.ErrQuotaExceeded) {
+				if errors.Is(err, hackertarget.ErrQuotaExceeded) || errors.Is(err, hackertarget.ErrInvalidKey) {
 					return err
 				}
 
-				// Cut short because another call found the allowance spent, which is that call's
-				// failure rather than this one's.
+				// Cut short because another call found the allowance spent or the key refused, which
+				// is that call's failure rather than this one's.
 				if groupCtx.Err() != nil {
 					return nil
 				}
@@ -620,7 +622,7 @@ func (finder *Finder) reverseIpAddresses(
 		})
 	}
 
-	quotaErr := group.Wait()
+	stopErr := group.Wait()
 
 	// A walk the caller cancelled is not a walk that found little: the calls it cut short were
 	// passed over above as another's failure.
@@ -636,8 +638,8 @@ func (finder *Finder) reverseIpAddresses(
 		)
 	}
 
-	if quotaErr != nil {
-		return gathered.domains, altshiftErrors.New(fmt.Errorf("query reverse ip: %w", quotaErr), walk.labels)
+	if stopErr != nil {
+		return gathered.domains, altshiftErrors.New(fmt.Errorf("query reverse ip: %w", stopErr), walk.labels)
 	}
 
 	if len(gathered.failures) == len(addresses) {

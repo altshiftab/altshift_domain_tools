@@ -583,27 +583,44 @@ func TestReverseIpConfigured(t *testing.T) {
 	}
 }
 
-func TestReverseNetworkStopsWhenTheAllowanceIsSpent(t *testing.T) {
+// TestReverseNetworkStopsWhenEveryCallWouldBeRefused holds that the walk stops at the first answer
+// that every later call would get as well: the allowance spent, or the key refused.
+func TestReverseNetworkStopsWhenEveryCallWouldBeRefused(t *testing.T) {
 	t.Parallel()
 
-	// Every address answers that the allowance is spent. The walk stops at the first answer, so it
-	// asks no more than the calls already in flight and the one waiting for a place among them.
-	data := &reverseIpServer{hosts: map[string][]string{}}
-	for i := range 16 {
-		data.hosts["192.0.2."+strconv.Itoa(i)] = []string{quota}
+	testCases := []struct {
+		name   string
+		answer string
+		expect error
+	}{
+		{name: "the allowance is spent", answer: quota, expect: hackertarget.ErrQuotaExceeded},
+		{name: "the key is refused", answer: "Error invalid key", expect: hackertarget.ErrInvalidKey},
 	}
 
-	found, err := data.finder(t, stubPointerResolver{}).ReverseNetwork(context.Background(), "192.0.2.0/28")
-	if !errors.Is(err, hackertarget.ErrQuotaExceeded) {
-		t.Fatalf("expected the allowance being spent, got %v", err)
-	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 
-	if len(found) != 0 {
-		t.Errorf("expected nothing found, got %v", reasons(found))
-	}
+			// Every address gives the answer. The walk stops at the first, so it asks no more than the
+			// calls already in flight and the one waiting for a place among them.
+			data := &reverseIpServer{hosts: map[string][]string{}}
+			for i := range 16 {
+				data.hosts["192.0.2."+strconv.Itoa(i)] = []string{testCase.answer}
+			}
 
-	if asked := len(data.questions()); asked > reverseIpConcurrency+1 {
-		t.Errorf("expected the walk to stop, but it asked about %d addresses", asked)
+			found, err := data.finder(t, stubPointerResolver{}).ReverseNetwork(context.Background(), "192.0.2.0/28")
+			if !errors.Is(err, testCase.expect) {
+				t.Fatalf("%s: expected %v, got %v", testCase.name, testCase.expect, err)
+			}
+
+			if len(found) != 0 {
+				t.Errorf("%s: expected nothing found, got %v", testCase.name, reasons(found))
+			}
+
+			if asked := len(data.questions()); asked > reverseIpConcurrency+1 {
+				t.Errorf("%s: expected the walk to stop, but it asked about %d addresses", testCase.name, asked)
+			}
+		})
 	}
 }
 

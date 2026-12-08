@@ -497,3 +497,7 @@ address; either way it reports what is left of the allowance. Its reverse IP loo
 both need keys. The keys are given to the finders (`finder_config.WithHackerTargetApiKey`,
 `related_config.WithHackerTargetApiKey`, `related_config.WithWhoisXmlApiKey`) rather than passed per
 call.
+
+The HackerTarget key goes in the `X-API-Key` header (`hackertarget.ApiKeyHeader`), not the query
+string the API also reads it from: a failed request's error quotes its URL, net/http's included, and
+the error ends up in a log. A caller that logs its requests' headers masks that one.
