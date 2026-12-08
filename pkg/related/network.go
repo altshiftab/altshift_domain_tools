@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +21,7 @@ import (
 	"github.com/altshiftab/altshift_domain_tools/pkg/resolver"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/hackertarget"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/rdap"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/shodan"
 	altshiftContext "github.com/altshiftab/utils_go/pkg/context"
 	altshiftErrors "github.com/altshiftab/utils_go/pkg/errors"
 	"github.com/altshiftab/utils_go/pkg/errors/types/empty_error"
@@ -31,11 +34,12 @@ import (
 // The methods that attribute a domain from a network rather than from another domain, and what each
 // is worth.
 //
-// All three are weak, and for the same reason: a network is somebody's, but the names around it are
-// not necessarily that somebody's. A registry record carries the addresses of whoever filled it in --
-// the holder, its provider, the provider's abuse desk -- and does not say which is which. An address
-// in a hosting provider's range serves the provider's customers. Each is a lead for a person to
-// judge, which is all a proposal is.
+// All of them are weak, and for the same reason: a network is somebody's, but the names around it
+// are not necessarily that somebody's. A registry record carries the addresses of whoever filled it
+// in -- the holder, its provider, the provider's abuse desk -- and does not say which is which. An
+// address in a hosting provider's range serves the provider's customers, and presents whichever
+// certificate the provider made its default. Each is a lead for a person to judge, which is all a
+// proposal is.
 const (
 	// MethodNetworkContact is an address on the network's registry record: on a contact's card, or
 	// written into the network's description or a contact's remarks.
@@ -46,6 +50,14 @@ const (
 	// whatever its holder -- or the holder's provider -- chose to call it.
 	MethodReverseDns     inference.Method = "reverse dns"
 	ReverseDnsConfidence                  = inference.ConfidenceWeak
+
+	// MethodCertificate is a name on the certificate a service of the network presented, as Shodan's
+	// crawlers found it: a domain whoever runs the service holds a certificate for. It is a method of
+	// its own rather than a kind of reverse IP, because it is not one: a name resolving to an address
+	// is the name's holder pointing at it, and a certificate is the address's operator claiming the
+	// name. Where the two agree, Combined raises the domain, which is the case worth raising.
+	MethodCertificate     inference.Method = "certificate"
+	CertificateConfidence                  = inference.ConfidenceWeak
 )
 
 // DefaultMaxNetworkAddresses bounds how many of a network's addresses one search asks the reverse-IP
@@ -55,6 +67,14 @@ const (
 // which the nightly lookups from domains also draw on. A /26 is asked about whole; anything larger
 // has its addresses chosen by reverse DNS, and the first this many of those are asked about.
 const DefaultMaxNetworkAddresses = 64
+
+// DefaultMaxShodanPages bounds how many pages of Shodan's answer one network search reads, across all
+// the network's pieces.
+//
+// A page is a hundred services and a query credit, against a monthly allowance of ten thousand on
+// the smallest plan. A /24 is rarely more than one page; ten is a network a thousand services large,
+// past which it is a provider's rather than a party's.
+const DefaultMaxShodanPages = 10
 
 // DefaultMaxSweepAddresses bounds how large a network has its reverse DNS read address by address.
 //
@@ -129,6 +149,15 @@ func (finder *Finder) maxNetworkAddresses() int {
 	}
 
 	return DefaultMaxNetworkAddresses
+}
+
+// maxShodanPages is the configured limit, or the default where none was set.
+func (finder *Finder) maxShodanPages() int {
+	if limit := finder.config.MaxShodanPages; limit > 0 {
+		return limit
+	}
+
+	return DefaultMaxShodanPages
 }
 
 // maxSweepAddresses is the configured limit, or the default where none was set.
@@ -436,8 +465,229 @@ func reverseDnsDomains(walk *networkWalk, addresses []netip.Addr, names map[neti
 	return found
 }
 
+// shodanSighting is what Shodan's crawlers saw at one address: the names it is known by, and the
+// registrations the certificates its services presented name, each at the lowest port presenting it.
+type shodanSighting struct {
+	network      string
+	hostnames    []string
+	certificates map[string]int
+}
+
+// shodanDomains reads what Shodan's crawlers saw in the walk's networks: the names each address is
+// known by, which is what the reverse-IP lookup answers for one address, and the names on the
+// certificate each service presented.
+//
+// One search per network rather than one question per address, which is what makes it worth asking:
+// a /24 is one query credit, where the reverse-IP lookup takes a call for each address. It sees only
+// the addresses Shodan found a service on.
+//
+// An address is judged as the reverse-IP lookup judges one: past the shared-hosting limit, counting
+// its names and its certificates' together, it says nothing about who owns what. Of the names it is
+// known by, the ones its own reverse DNS gives are left to that: Shodan's list holds them too, and
+// one record read twice is not two methods agreeing.
+//
+// The key being refused stops the searching, every further search being refused the same way. Any
+// other failure is one network's, and is logged; every search failing is an error.
+func (finder *Finder) shodanDomains(
+	ctx context.Context,
+	walk *networkWalk,
+	pointers map[netip.Addr][]string,
+	fetchOptions []fetch_config.Option,
+) ([]*Domain, error) {
+	apiKey := finder.config.ShodanApiKey
+	budget := finder.maxShodanPages()
+
+	var (
+		banners  []*shodan.Banner
+		failures []error
+		searched int
+		stopErr  error
+	)
+
+	for _, network := range walk.labels {
+		if budget <= 0 {
+			slog.WarnContext(
+				ctx,
+				"A network search spent its Shodan pages before reaching all of the network's pieces.",
+				slog.Group(
+					"network_range",
+					slog.Any("networks", walk.labels),
+					slog.Int("shodan_page_limit", finder.maxShodanPages()),
+				),
+			)
+
+			break
+		}
+
+		searched++
+
+		result, err := finder.shodan.Search(ctx, shodan.NetworkQuery(network), apiKey, budget, fetchOptions...)
+		if err != nil {
+			err = altshiftErrors.New(fmt.Errorf("shodan search: %w", err), network)
+			if errors.Is(err, shodan.ErrInvalidKey) || ctx.Err() != nil {
+				stopErr = err
+
+				break
+			}
+
+			failures = append(failures, err)
+
+			continue
+		}
+		if result == nil {
+			continue
+		}
+
+		banners = append(banners, result.Banners...)
+		// A search reads at least one page, matches or not.
+		budget -= max((len(result.Banners)+shodan.PageSize-1)/shodan.PageSize, 1)
+
+		if len(result.Banners) < result.Total {
+			slog.WarnContext(
+				ctx,
+				"A network has more services in Shodan than a search reads, so only the first of them were.",
+				slog.Group(
+					"network_range",
+					slog.String("network", network),
+					slog.Int("shodan_services_read", len(result.Banners)),
+					slog.Int("shodan_services", result.Total),
+				),
+			)
+		}
+	}
+
+	found := finder.sightingDomains(walk, banners, pointers)
+
+	if stopErr != nil {
+		return found, stopErr
+	}
+
+	if searched > 0 && len(failures) == searched {
+		return found, fmt.Errorf("every shodan search failed: %w", errors.Join(failures...))
+	}
+
+	for _, err := range failures {
+		slog.ErrorContext(altshiftContext.WithError(ctx, err), "An error occurred when searching Shodan for a network.")
+	}
+
+	return found, nil
+}
+
+// sightingDomains turns what Shodan saw into domains, an address at a time. pointers are the names
+// each address's reverse DNS gives, as the walk read them.
+func (finder *Finder) sightingDomains(
+	walk *networkWalk,
+	banners []*shodan.Banner,
+	pointers map[netip.Addr][]string,
+) []*Domain {
+	sightings := make(map[netip.Addr]*shodanSighting)
+
+	for _, banner := range banners {
+		if banner == nil {
+			continue
+		}
+
+		address, err := netip.ParseAddr(banner.IpString)
+		if err != nil {
+			continue
+		}
+		address = address.Unmap()
+
+		// Shodan answers for the network it was asked about, but a part somebody refused is not
+		// to be attributed whatever answers for it.
+		network := walk.networkOf(address)
+		if network == "" {
+			continue
+		}
+
+		sighting, ok := sightings[address]
+		if !ok {
+			sighting = &shodanSighting{network: network, certificates: make(map[string]int)}
+			sightings[address] = sighting
+		}
+
+		sighting.hostnames = append(sighting.hostnames, banner.Hostnames...)
+
+		for _, name := range banner.CertificateNames() {
+			parts := domain_parts.New(name)
+			if parts == nil || parts.RegisteredDomain == "" || parts.TopLevelDomain == "" {
+				continue
+			}
+
+			registered := parts.RegisteredDomain
+			if port, seen := sighting.certificates[registered]; !seen || banner.Port < port {
+				sighting.certificates[registered] = banner.Port
+			}
+		}
+	}
+
+	addresses := slices.SortedFunc(maps.Keys(sightings), netip.Addr.Compare)
+	found := make([]*Domain, 0)
+
+	for _, address := range addresses {
+		sighting, ok := sightings[address]
+		if !ok || sighting == nil {
+			continue
+		}
+
+		certified := slices.Sorted(maps.Keys(sighting.certificates))
+
+		// An address everyone is on says nothing about who owns what, whichever way it said so.
+		if len(registeredDomainNames(slices.Concat(sighting.hostnames, certified))) > finder.sharedHostingDomainLimit() {
+			continue
+		}
+
+		// The names its reverse DNS gives are that method's, and were attributed as it.
+		ownPointers := pointers[address]
+		named := registeredDomainNames(slices.DeleteFunc(slices.Clone(sighting.hostnames), func(name string) bool {
+			return slices.Contains(ownPointers, strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), ".")))
+		}))
+
+		slices.Sort(named)
+		for _, name := range named {
+			if providersOwn(name) {
+				continue
+			}
+
+			found = append(found, &Domain{
+				Domain:           name,
+				RegisteredDomain: name,
+				Inferences: []*inference.Inference{
+					inference.New(MethodReverseIp, ReverseIpConfidence, sighting.network, address.String()),
+				},
+			})
+		}
+
+		for _, name := range certified {
+			if providersOwn(name) {
+				continue
+			}
+
+			found = append(found, &Domain{
+				Domain:           name,
+				RegisteredDomain: name,
+				Inferences: []*inference.Inference{
+					inference.New(
+						MethodCertificate,
+						CertificateConfidence,
+						sighting.network,
+						net.JoinHostPort(address.String(), strconv.Itoa(sighting.certificates[name])),
+					),
+				},
+			})
+		}
+	}
+
+	return found
+}
+
 // ReverseNetwork finds the domains a network's addresses lead to: the names its addresses are given
 // in reverse DNS, and the domains the reverse-IP lookup says each address serves.
+//
+// Where the finder has a Shodan key, it also reads what Shodan's crawlers saw in the network: the
+// names each address they found a service on is known by, attributed as reverse IP, and the names on
+// the certificates those services presented. That is one search for the whole network rather than a
+// lookup per address, and reaches the addresses the reverse-IP budget does not.
 //
 // The two are one walk because the first decides what the second is spent on. Reverse DNS is free
 // and is read for every address; the reverse-IP lookup is metered, so a network no larger than
@@ -453,8 +703,9 @@ func reverseDnsDomains(walk *networkWalk, addresses []netip.Addr, names map[neti
 // The domains come back alongside an error rather than instead of it. The allowance running out
 // stops the walk and is returned as an error, wrapping hackertarget.ErrQuotaExceeded, with what was
 // found before it, and so does the key being refused, wrapping hackertarget.ErrInvalidKey; every
-// reverse-IP lookup failing is an error too, with what reverse DNS found. A caller recording that a
-// network was searched should not record it on any of these.
+// reverse-IP lookup failing is an error too, with what reverse DNS found. Shodan refusing its key,
+// wrapping shodan.ErrInvalidKey, or every Shodan search failing, is returned joined with those. A
+// caller recording that a network was searched should not record it on any of these.
 func (finder *Finder) ReverseNetwork(
 	ctx context.Context,
 	network string,
@@ -528,6 +779,15 @@ func (finder *Finder) ReverseNetworks(
 
 	found := reverseDnsDomains(walk, addresses, names)
 
+	fetchOptions := slices.Concat(finder.config.FetchOptions, options)
+
+	var shodanErr error
+	if finder.ShodanConfigured() {
+		var sighted []*Domain
+		sighted, shodanErr = finder.shodanDomains(ctx, walk, names, fetchOptions)
+		found = append(found, sighted...)
+	}
+
 	targets := addresses
 	if limit := finder.maxNetworkAddresses(); len(addresses) > limit {
 		named := make([]netip.Addr, 0, len(names))
@@ -556,12 +816,24 @@ func (finder *Finder) ReverseNetworks(
 	}
 
 	if !finder.ReverseIpConfigured() {
+		// A failed Shodan search is what a caller hears of rather than the missing key: one that
+		// knows it gave no key passes over that error, and would pass over the failure with it.
+		if shodanErr != nil {
+			return Merge(found...), shodanErr
+		}
+
 		return Merge(found...), altshiftErrors.NewWithTrace(empty_error.New("hackertarget api key"))
 	}
 
-	reversed, err := finder.reverseIpAddresses(ctx, walk, targets, slices.Concat(finder.config.FetchOptions, options))
+	reversed, err := finder.reverseIpAddresses(ctx, walk, targets, fetchOptions)
 
-	return Merge(append(found, reversed...)...), err
+	return Merge(append(found, reversed...)...), errors.Join(shodanErr, err)
+}
+
+// ShodanConfigured reports whether the finder has a key for Shodan, without which a network search
+// does not ask it.
+func (finder *Finder) ShodanConfigured() bool {
+	return finder != nil && finder.config.ShodanApiKey != ""
 }
 
 // ReverseIpConfigured reports whether the finder has a key for the reverse-IP lookup. Without one,

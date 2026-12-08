@@ -31,6 +31,7 @@ import (
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/hackertarget"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/rdap"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/shodan"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml"
 	whoisXmlTypes "github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml/types"
 	altshiftContext "github.com/altshiftab/utils_go/pkg/context"
@@ -336,6 +337,7 @@ type Finder struct {
 	hackerTarget       *hackertarget.Client
 	internetstiftelsen *internetstiftelsen.Client
 	rdap               *rdap.Client
+	shodan             *shodan.Client
 	config             *related_config.Config
 }
 
@@ -366,11 +368,17 @@ func NewFinder(options ...related_config.Option) *Finder {
 		rdapClient = rdap.NewClient()
 	}
 
+	shodanClient := config.Shodan
+	if shodanClient == nil {
+		shodanClient = shodan.NewClient()
+	}
+
 	return &Finder{
 		whoisXml:           whoisXmlClient,
 		hackerTarget:       hackerTargetClient,
 		internetstiftelsen: internetstiftelsenClient,
 		rdap:               rdapClient,
+		shodan:             shodanClient,
 		config:             config,
 	}
 }

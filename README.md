@@ -11,6 +11,7 @@ What can be learned about a domain from outside it.
 | `pkg/sources/crtsh` | Certificate transparency logs |
 | `pkg/sources/hackertarget` | Host search and reverse IP |
 | `pkg/sources/whoisxml` | Reverse whois |
+| `pkg/sources/shodan` | What Shodan's crawlers saw in a network: the names each address is known by, and the certificates it presented |
 | `pkg/sources/internetstiftelsen` | The .se and .nu registry: who holds a domain, and what else that holder's number holds |
 | `pkg/subdomain/brute` | Wordlist brute force over DNS |
 | `pkg/subdomain/wordlist` | The embedded default list |
@@ -308,13 +309,24 @@ the walk and comes back as `hackertarget.ErrQuotaExceeded`, alongside what was f
 IPv4 is walked, and nothing larger than a /16. Without a key, the walk reads reverse DNS alone and
 says so with an error; `ReverseIpConfigured` tells a caller beforehand.
 
+Given a Shodan key (`related_config.WithShodanApiKey`), it also searches Shodan for the network:
+one query credit per hundred services rather than a lookup per address, up to
+`DefaultMaxShodanPages` (10) pages. Every address Shodan found a service on comes back with the
+names it is known by, which count as reverse IP (less the ones its own reverse DNS gives, which
+already count as that), and the names on the certificate each service presented, which are a method
+of their own, `MethodCertificate`: a name resolving to an address is its holder pointing there, a
+certificate the address's operator claiming the name, and the two agreeing raises a domain. An
+address past the shared-hosting limit, counting both, is discarded. Shodan refusing the key comes
+back as `shodan.ErrInvalidKey`; without a key it is not asked, which `ShodanConfigured` tells.
+
 ```go
 domains, err = relatedFinder.ReverseNetworks(ctx, []string{"192.0.2.0/25", "192.0.2.128/26"})
 ```
 
 `ReverseNetworks` walks the pieces of one network -- what is left of it once the parts somebody
-refused are cut out -- as the network whole would be walked: one budget of reverse-IP lookups and
-one /16 limit for them all, rather than one each. Each reason names the piece its address is in.
+refused are cut out -- as the network whole would be walked: one budget of reverse-IP lookups, one
+of Shodan pages and one /16 limit for them all, rather than one each. Each reason names the piece its
+address is in.
 
 Everything either finds is `ConfidenceWeak`. A record carries the addresses of whoever filled it in
 -- holder, provider, abuse desk -- without saying which is which, and an address in a hosting range
@@ -493,10 +505,14 @@ would make co-location look like proof.
 
 `crtsh`, all four registries, Internetstiftelsen, the routing data and the SPF walk need none.
 HackerTarget's host search takes a key and runs without one on the free allowance of the caller's
-address; either way it reports what is left of the allowance. Its reverse IP lookup and WhoisXML
-both need keys. The keys are given to the finders (`finder_config.WithHackerTargetApiKey`,
-`related_config.WithHackerTargetApiKey`, `related_config.WithWhoisXmlApiKey`) rather than passed per
-call.
+address; either way it reports what is left of the allowance. Its reverse IP lookup, WhoisXML and
+Shodan all need keys; Shodan is only asked where it has one. The keys are given to the finders (`finder_config.WithHackerTargetApiKey`,
+`related_config.WithHackerTargetApiKey`, `related_config.WithWhoisXmlApiKey`,
+`related_config.WithShodanApiKey`) rather than passed per call.
+
+Shodan takes its key in the query string and nowhere else, so its client cuts the key out of the
+error a failed request returns, which would otherwise quote the URL; a caller that logs its
+requests' URLs masks the `key` parameter.
 
 The HackerTarget key goes in the `X-API-Key` header (`hackertarget.ApiKeyHeader`), not the query
 string the API also reads it from: a failed request's error quotes its URL, net/http's included, and

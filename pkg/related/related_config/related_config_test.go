@@ -7,6 +7,7 @@ import (
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/hackertarget"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/rdap"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/shodan"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/whoisxml"
 	"github.com/altshiftab/utils_go/pkg/http/types/fetch_config"
 )
@@ -21,15 +22,15 @@ func TestNew(t *testing.T) {
 		t.Fatal("expected a config, got nil")
 	}
 	if empty.WhoisXml != nil || empty.HackerTarget != nil || empty.Internetstiftelsen != nil ||
-		empty.Rdap != nil || empty.PointerResolver != nil {
+		empty.Rdap != nil || empty.Shodan != nil || empty.PointerResolver != nil {
 		t.Errorf("expected the clients unset, got %+v", empty)
 	}
-	if empty.WhoisXmlApiKey != "" || empty.HackerTargetApiKey != "" {
+	if empty.WhoisXmlApiKey != "" || empty.HackerTargetApiKey != "" || empty.ShodanApiKey != "" {
 		t.Errorf("expected the keys unset, got %+v", empty)
 	}
 	// Zero means the default limit rather than a limit of zero, which would discard every answer.
 	if empty.SharedHostingDomainLimit != 0 || empty.MaxNetworkAddresses != 0 || empty.MaxSweepAddresses != 0 ||
-		len(empty.FetchOptions) != 0 {
+		empty.MaxShodanPages != 0 || len(empty.FetchOptions) != 0 {
 		t.Errorf("expected everything unset, got %+v", empty)
 	}
 
@@ -42,6 +43,7 @@ func TestNew(t *testing.T) {
 	hackerTargetClient := hackertarget.NewClient()
 	internetstiftelsenClient := internetstiftelsen.NewClient()
 	rdapClient := rdap.NewClient()
+	shodanClient := shodan.NewClient()
 	pointerResolver := &net.Resolver{}
 
 	config := New(
@@ -49,6 +51,9 @@ func TestNew(t *testing.T) {
 		WithHackerTarget(hackerTargetClient),
 		WithInternetstiftelsen(internetstiftelsenClient),
 		WithRdap(rdapClient),
+		WithShodan(shodanClient),
+		WithShodanApiKey("shodan-key"),
+		WithMaxShodanPages(3),
 		WithPointerResolver(pointerResolver),
 		WithMaxNetworkAddresses(16),
 		WithMaxSweepAddresses(1024),
@@ -72,6 +77,12 @@ func TestNew(t *testing.T) {
 	}
 	if config.Rdap != rdapClient {
 		t.Error("expected the rdap client to be taken")
+	}
+	if config.Shodan != shodanClient {
+		t.Error("expected the shodan client to be taken")
+	}
+	if config.ShodanApiKey != "shodan-key" || config.MaxShodanPages != 3 {
+		t.Errorf("expected the shodan key and page limit to be taken, got %+v", config)
 	}
 	if config.PointerResolver != pointerResolver {
 		t.Error("expected the pointer resolver to be taken")
