@@ -15,6 +15,10 @@ type Config struct {
 	Crtsh        *crtsh.Client
 	HackerTarget *hackertarget.Client
 
+	// HackerTargetApiKey is the member's key, which the host search is counted against. Without one
+	// the search runs on the free allowance of the address the requests come from.
+	HackerTargetApiKey string
+
 	// Resolver is what the active pass asks. Without one the passive sources run alone.
 	Resolver resolver.Resolver
 
@@ -48,6 +52,12 @@ func WithCrtsh(client *crtsh.Client) Option {
 func WithHackerTarget(client *hackertarget.Client) Option {
 	return func(config *Config) {
 		config.HackerTarget = client
+	}
+}
+
+func WithHackerTargetApiKey(apiKey string) Option {
+	return func(config *Config) {
+		config.HackerTargetApiKey = apiKey
 	}
 }
 

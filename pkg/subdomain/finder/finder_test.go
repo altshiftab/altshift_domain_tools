@@ -142,6 +142,94 @@ func TestPassiveSurvivesASourceFailing(t *testing.T) {
 	}
 }
 
+// TestPassiveSendsTheHackerTargetKey holds that the host search is asked with the member's key when
+// the finder has one, so that it is counted against the plan rather than the free allowance of
+// whatever address the finder runs at, and with no key at all when it has none.
+func TestPassiveSendsTheHackerTargetKey(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name         string
+		options      []finder_config.Option
+		expectApiKey string
+		expectKeyed  bool
+	}{
+		{
+			name:         "the finder's key is sent",
+			options:      []finder_config.Option{finder_config.WithHackerTargetApiKey("the-key")},
+			expectApiKey: "the-key",
+			expectKeyed:  true,
+		},
+		{name: "a finder without one asks without one"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				queriesLock sync.Mutex
+				queries     []url.Values
+			)
+
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if !strings.Contains(request.URL.Path, "hostsearch") {
+					if _, err := writer.Write([]byte("[]")); err != nil {
+						t.Errorf("could not write: %v", err)
+					}
+
+					return
+				}
+
+				queriesLock.Lock()
+				queries = append(queries, request.URL.Query())
+				queriesLock.Unlock()
+
+				if _, err := writer.Write([]byte("mail.example.com,192.0.2.1\n")); err != nil {
+					t.Errorf("could not write: %v", err)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			serverUrl, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatalf("could not parse the server url: %v", err)
+			}
+
+			subdomainFinder := finder.NewFinder(
+				slices.Concat(
+					[]finder_config.Option{
+						finder_config.WithCrtsh(crtsh.NewClient(crtsh_config.WithBaseUrl(serverUrl))),
+						finder_config.WithHackerTarget(
+							hackertarget.NewClient(hackertarget_config.WithBaseUrl(serverUrl)),
+						),
+						finder_config.WithFetchOptions(fetch_config.WithHttpClient(server.Client())),
+					},
+					testCase.options,
+				)...,
+			)
+
+			names := subdomainFinder.Passive(t.Context(), "example.com")
+			if !slices.Equal(names, []string{"mail.example.com"}) {
+				t.Errorf("%s: expected the host search's name, got %v", testCase.name, names)
+			}
+
+			queriesLock.Lock()
+			defer queriesLock.Unlock()
+
+			if len(queries) != 1 {
+				t.Fatalf("%s: expected one host search, got %d", testCase.name, len(queries))
+			}
+			if got := queries[0].Has("apikey"); got != testCase.expectKeyed {
+				t.Errorf("%s: expected an apikey parameter: %v, got %v", testCase.name, testCase.expectKeyed, queries[0])
+			}
+			if got := queries[0].Get("apikey"); got != testCase.expectApiKey {
+				t.Errorf("%s: expected the api key %q, got %q", testCase.name, testCase.expectApiKey, got)
+			}
+		})
+	}
+}
+
 func TestFind(t *testing.T) {
 	t.Parallel()
 

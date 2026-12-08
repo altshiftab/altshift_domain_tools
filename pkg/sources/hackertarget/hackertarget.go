@@ -5,8 +5,11 @@
 // where they are hosted. They are one client because they are one API with one quota, and the
 // counters below are read the same way for both.
 //
-// The free tier is metered rather than keyed: the response carries the quota and how much of it the
-// caller has spent, which is why those are read and returned rather than discarded.
+// Both take the member's API key, and a lookup made with it is counted against the member's plan.
+// The host search also answers without one, on the free allowance of whatever address the request
+// comes from, which is a different budget and a much smaller one; the reverse IP lookup does not.
+// Either way the response carries the quota and how much of it the caller has spent, which is why
+// those are read and returned rather than discarded.
 package hackertarget
 
 import (
@@ -153,10 +156,29 @@ func counters(header http.Header, response *Response) error {
 	return nil
 }
 
-// Query returns the names the host search knows under the domain.
+// Query returns the names the host search knows under the domain, asked without a key.
+//
+// Deprecated: use QueryHostSearch, which takes the key the search is counted against. Without one
+// the search runs on the free allowance of the address the request comes from.
+//
+//go:fix inline
 func (client *Client) Query(
 	ctx context.Context,
 	domain string,
+	options ...fetch_config.Option,
+) (*Response, error) {
+	return client.QueryHostSearch(ctx, domain, "", options...)
+}
+
+// QueryHostSearch returns the names the host search knows under the domain.
+//
+// The key is the member's, and the search is counted against the member's plan. An empty one asks
+// without a key, on the free allowance of the address the request comes from: a few dozen searches a
+// day, shared with everything else making requests from that address.
+func (client *Client) QueryHostSearch(
+	ctx context.Context,
+	domain string,
+	apiKey string,
 	options ...fetch_config.Option,
 ) (*Response, error) {
 	if err := ctx.Err(); err != nil {
@@ -171,7 +193,12 @@ func (client *Client) Query(
 		return nil, nil
 	}
 
-	requestUrlString := client.requestUrl(HostSearchPath, url.Values{"q": []string{domain}})
+	query := url.Values{"q": []string{domain}}
+	if apiKey != "" {
+		query.Set("apikey", apiKey)
+	}
+
+	requestUrlString := client.requestUrl(HostSearchPath, query)
 
 	httpResponse, responseBody, err := altshiftHttpUtils.Fetch(
 		ctx,
@@ -235,8 +262,8 @@ func (client *Client) Query(
 
 // QueryReverseIp returns the names HackerTarget associates with the address.
 //
-// The endpoint is IPv4 only, and takes an API key rather than being metered anonymously the way the
-// host search is.
+// The endpoint is IPv4 only, and needs the member's API key: unlike the host search, it does not
+// answer without one.
 func (client *Client) QueryReverseIp(
 	ctx context.Context,
 	ipAddress net.IP,

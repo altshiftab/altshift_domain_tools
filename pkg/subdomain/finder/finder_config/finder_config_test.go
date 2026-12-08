@@ -26,7 +26,7 @@ func TestNew(t *testing.T) {
 	if empty.Crtsh != nil || empty.HackerTarget != nil || empty.Resolver != nil {
 		t.Errorf("expected everything unset, got %+v", empty)
 	}
-	if empty.Concurrency != 0 || len(empty.FetchOptions) != 0 {
+	if empty.Concurrency != 0 || len(empty.FetchOptions) != 0 || empty.HackerTargetApiKey != "" {
 		t.Errorf("expected everything unset, got %+v", empty)
 	}
 
@@ -42,6 +42,7 @@ func TestNew(t *testing.T) {
 	config := New(
 		WithCrtsh(crtshClient),
 		WithHackerTarget(hackerTargetClient),
+		WithHackerTargetApiKey("hackertarget-key"),
 		WithResolver(resolver),
 		WithConcurrency(7),
 		WithFetchOptions(fetch_config.WithMethod("GET")),
@@ -55,6 +56,9 @@ func TestNew(t *testing.T) {
 	}
 	if config.HackerTarget != hackerTargetClient {
 		t.Error("expected the hackertarget client to be taken")
+	}
+	if config.HackerTargetApiKey != "hackertarget-key" {
+		t.Errorf("expected the hackertarget key to be taken, got %q", config.HackerTargetApiKey)
 	}
 	if config.Resolver != resolver {
 		t.Error("expected the resolver to be taken")

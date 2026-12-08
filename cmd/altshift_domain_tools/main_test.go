@@ -98,7 +98,9 @@ func TestSubdomainsParsing(t *testing.T) {
 	settings := &subdomainsSettings{}
 	subcommand := newSubdomainsCommandWith(settings)
 
-	if err := subcommand.parser.ParseArgs([]string{"-b", "-c", "8", "-r", "9.9.9.9:53", "example.com"}); err != nil {
+	if err := subcommand.parser.ParseArgs(
+		[]string{"-b", "-c", "8", "-r", "9.9.9.9:53", "-t", "/run/key", "example.com"},
+	); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -107,6 +109,9 @@ func TestSubdomainsParsing(t *testing.T) {
 	}
 	if settings.concurrency != 8 || settings.resolver != "9.9.9.9:53" {
 		t.Errorf("expected the given resolver and concurrency, got %+v", settings)
+	}
+	if settings.hackerTargetKeyFile != "/run/key" {
+		t.Errorf("expected the given key file, got %q", settings.hackerTargetKeyFile)
 	}
 }
 

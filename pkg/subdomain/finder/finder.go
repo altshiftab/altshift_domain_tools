@@ -113,7 +113,12 @@ func (finder *Finder) Passive(ctx context.Context, domain string, options ...fet
 	go func() {
 		defer waitGroup.Done()
 
-		response, err := finder.hackerTarget.Query(ctx, domain, fetchOptions...)
+		response, err := finder.hackerTarget.QueryHostSearch(
+			ctx,
+			domain,
+			finder.config.HackerTargetApiKey,
+			fetchOptions...,
+		)
 		if err != nil {
 			slog.ErrorContext(
 				altshiftContext.WithError(ctx, altshiftErrors.New(fmt.Errorf("hackertarget query: %w", err), domain)),

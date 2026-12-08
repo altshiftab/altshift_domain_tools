@@ -15,11 +15,12 @@ import (
 )
 
 type subdomainsSettings struct {
-	domain      string
-	brute       bool
-	resolver    string
-	concurrency int
-	asJson      bool
+	domain              string
+	hackerTargetKeyFile string
+	brute               bool
+	resolver            string
+	concurrency         int
+	asJson              bool
 }
 
 func newSubdomainsCommand() *command {
@@ -33,6 +34,18 @@ func newSubdomainsCommandWith(settings *subdomainsSettings) *command {
 			Command:     "subdomains",
 			Description: "Find the hosts under a domain.",
 			Options: []option.Option{
+				option.WithMetavar(
+					option.NewStringOption(
+						't',
+						"hackertarget-key-file",
+						"A file holding the HackerTarget key, which the host search is counted against. "+
+							"Without it, "+hackerTargetKeyEnvName+" is read, and without that the search runs "+
+							"on the free allowance of this machine's address.",
+						false,
+						&settings.hackerTargetKeyFile,
+					),
+					"PATH",
+				),
 				option.NewBoolOption(
 					'b',
 					"brute",
@@ -87,7 +100,15 @@ func runSubdomains(ctx context.Context, settings *subdomainsSettings) error {
 		return altshiftErrors.NewWithTrace(empty_error.New("domain"))
 	}
 
-	options := []finder_config.Option{finder_config.WithConcurrency(settings.concurrency)}
+	hackerTargetKey, err := readKey(settings.hackerTargetKeyFile, hackerTargetKeyEnvName)
+	if err != nil {
+		return fmt.Errorf("read key (hackertarget): %w", err)
+	}
+
+	options := []finder_config.Option{
+		finder_config.WithConcurrency(settings.concurrency),
+		finder_config.WithHackerTargetApiKey(hackerTargetKey),
+	}
 
 	// Without a resolver the finder runs the passive sources alone, which is what makes the
 	// wordlist pass opt-in rather than something a careless run does to someone else's DNS.

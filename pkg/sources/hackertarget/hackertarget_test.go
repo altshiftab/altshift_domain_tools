@@ -48,7 +48,7 @@ func TestQuery(t *testing.T) {
 	}))
 	defer server.Close()
 
-	response, err := serverClient(t, server).Query(t.Context(), "example.com")
+	response, err := serverClient(t, server).QueryHostSearch(t.Context(), "example.com", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -65,6 +65,53 @@ func TestQuery(t *testing.T) {
 	// The free tier is metered, so what is left of the allowance is worth carrying back.
 	if response.ApiQuota != 100 || response.ApiCount != 7 {
 		t.Errorf("expected the quota counters, got quota=%d count=%d", response.ApiQuota, response.ApiCount)
+	}
+}
+
+// TestQueryHostSearchKey holds that the member's key reaches the request when there is one, and that
+// a search without one asks with no key at all rather than an empty one.
+func TestQueryHostSearchKey(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name          string
+		apiKey        string
+		expectApiKey  string
+		expectKeyless bool
+	}{
+		{name: "a key is sent", apiKey: "the-key", expectApiKey: "the-key"},
+		{name: "no key asks without one", expectKeyless: true},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				query := request.URL.Query()
+				if got := query.Get("q"); got != "example.com" {
+					t.Errorf("%s: expected the domain to be sent, got %q", testCase.name, got)
+				}
+				if query.Has("apikey") == testCase.expectKeyless {
+					t.Errorf("%s: expected an apikey parameter: %v, got %q", testCase.name, !testCase.expectKeyless, request.URL.RawQuery)
+				}
+				if got := query.Get("apikey"); got != testCase.expectApiKey {
+					t.Errorf("%s: expected the api key %q, got %q", testCase.name, testCase.expectApiKey, got)
+				}
+				if _, err := writer.Write([]byte("www.example.com,192.0.2.1\n")); err != nil {
+					t.Errorf("could not write: %v", err)
+				}
+			}))
+			defer server.Close()
+
+			response, err := serverClient(t, server).QueryHostSearch(t.Context(), "example.com", testCase.apiKey)
+			if err != nil {
+				t.Fatalf("%s: unexpected error: %v", testCase.name, err)
+			}
+			if response == nil || len(response.Results) != 1 {
+				t.Errorf("%s: expected the one result, got %+v", testCase.name, response)
+			}
+		})
 	}
 }
 
@@ -97,7 +144,7 @@ func TestQueryFindingNothing(t *testing.T) {
 			}))
 			defer server.Close()
 
-			response, err := serverClient(t, server).Query(t.Context(), "example.com")
+			response, err := serverClient(t, server).QueryHostSearch(t.Context(), "example.com", "")
 			if testCase.expectErr != nil {
 				if !errors.Is(err, testCase.expectErr) {
 					t.Errorf("%s: expected %v, got %v", testCase.name, testCase.expectErr, err)
@@ -153,7 +200,7 @@ func TestQueryReadsThePlainTextRefusals(t *testing.T) {
 			}))
 			defer server.Close()
 
-			_, err := serverClient(t, server).Query(t.Context(), "example.com")
+			_, err := serverClient(t, server).QueryHostSearch(t.Context(), "example.com", "")
 			if err == nil {
 				t.Fatalf("%s: expected an error, got none", testCase.name)
 			}
@@ -238,14 +285,14 @@ func TestArgumentChecks(t *testing.T) {
 	t.Parallel()
 
 	var nilClient *Client
-	if _, err := nilClient.Query(t.Context(), "example.com"); err == nil {
+	if _, err := nilClient.QueryHostSearch(t.Context(), "example.com", ""); err == nil {
 		t.Error("expected a nil client to be an error")
 	}
 	if _, err := NewClient().QueryReverseIp(t.Context(), net.ParseIP("192.0.2.1"), ""); err == nil {
 		t.Error("expected an empty api key to be an error")
 	}
 
-	response, err := NewClient().Query(t.Context(), "")
+	response, err := NewClient().QueryHostSearch(t.Context(), "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

@@ -42,7 +42,7 @@ go install github.com/altshiftab/altshift_domain_tools/cmd/altshift_domain_tools
 ```
 
 ```
-altshift_domain_tools subdomains [-b] [-r ADDRESS] [-c N] [-j] DOMAIN
+altshift_domain_tools subdomains [-t PATH] [-b] [-r ADDRESS] [-c N] [-j] DOMAIN
 altshift_domain_tools related    [-w PATH] [-t PATH] [-o NAME] [-s TYPE] [-j] DOMAIN
 altshift_domain_tools ranges     [-j] DOMAIN
 ```
@@ -60,7 +60,9 @@ altshift_domain_tools --completion zsh > ~/.zsh/completions/_altshift_domain_too
 `ranges` needs no credentials at all, and nor does `related` for a domain under .se or .nu, where the
 registry's own search is free. Otherwise `related` reads its keys from a file (`-w`, `-t`) or from
 `WHOISXML_API_KEY` and `HACKERTARGET_API_KEY` -- there is deliberately no flag taking a key itself,
-because an argument is visible in the process table to every user on the machine.
+because an argument is visible in the process table to every user on the machine. `subdomains` reads
+the HackerTarget key the same way, and without one runs the host search on the free allowance of the
+machine's address.
 
 The wordlist pass is opt-in (`-b`): it is visible in the target's resolver logs, so a run that did
 not ask for it does not do it.
@@ -95,6 +97,10 @@ subdomainFinder := finder.NewFinder(
     finder_config.WithConcurrency(64),
 )
 ```
+
+HackerTarget's host search answers without a key, on the free allowance of the address the request
+comes from: a few dozen searches a day, shared with everything else at that address. A member's key,
+given as `finder_config.WithHackerTargetApiKey`, has the searches counted against the plan instead.
 
 ## Related domains
 
@@ -485,6 +491,9 @@ would make co-location look like proof.
 
 ## Credentials
 
-`crtsh`, all four registries, Internetstiftelsen, the routing data and the SPF walk need none. HackerTarget's host search is metered anonymously and
-reports what is left of the allowance; its reverse IP lookup and WhoisXML both need keys, which are
-given to `related.NewFinder` rather than passed per call.
+`crtsh`, all four registries, Internetstiftelsen, the routing data and the SPF walk need none.
+HackerTarget's host search takes a key and runs without one on the free allowance of the caller's
+address; either way it reports what is left of the allowance. Its reverse IP lookup and WhoisXML
+both need keys. The keys are given to the finders (`finder_config.WithHackerTargetApiKey`,
+`related_config.WithHackerTargetApiKey`, `related_config.WithWhoisXmlApiKey`) rather than passed per
+call.
