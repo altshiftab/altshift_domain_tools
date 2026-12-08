@@ -311,13 +311,17 @@ says so with an error; `ReverseIpConfigured` tells a caller beforehand.
 
 Given a Shodan key (`related_config.WithShodanApiKey`), it also searches Shodan for the network:
 one query credit per hundred services rather than a lookup per address, up to
-`DefaultMaxShodanPages` (10) pages. Every address Shodan found a service on comes back with the
-names it is known by, which count as reverse IP (less the ones its own reverse DNS gives, which
-already count as that), and the names on the certificate each service presented, which are a method
-of their own, `MethodCertificate`: a name resolving to an address is its holder pointing there, a
-certificate the address's operator claiming the name, and the two agreeing raises a domain. An
-address past the shared-hosting limit, counting both, is discarded. Shodan refusing the key comes
-back as `shodan.ErrInvalidKey`; without a key it is not asked, which `ShodanConfigured` tells.
+`DefaultMaxShodanPages` (10) pages, a failed page counted among them. Every address Shodan found a
+service on comes back with the names it is known by, which count as reverse IP, and the names on the
+certificate each service presented, which are a method of their own, `MethodCertificate`: a name
+resolving to an address is its holder pointing there, a certificate the address's operator claiming
+the name, and two such methods agreeing raises a domain. Shodan's list of the names an address is
+known by holds its reverse DNS and the names on its certificates as well, so those are left to the
+methods they are, rather than counted twice. An address past the shared-hosting limit, counting both,
+is discarded. Shodan refusing the key comes back as `shodan.ErrRefused` (`shodan.ErrInvalidKey` for a
+key it does not know) and stops the searching; without a key it is not asked, which
+`ShodanConfigured` tells. The client sends a request a second, the API's limit, and asks again after
+a 429 or a server error.
 
 ```go
 domains, err = relatedFinder.ReverseNetworks(ctx, []string{"192.0.2.0/25", "192.0.2.128/26"})
@@ -510,9 +514,9 @@ Shodan all need keys; Shodan is only asked where it has one. The keys are given 
 `related_config.WithHackerTargetApiKey`, `related_config.WithWhoisXmlApiKey`,
 `related_config.WithShodanApiKey`) rather than passed per call.
 
-Shodan takes its key in the query string and nowhere else, so its client cuts the key out of the
-error a failed request returns, which would otherwise quote the URL; a caller that logs its
-requests' URLs masks the `key` parameter.
+Shodan takes its key in the query string and nowhere else, so its client builds its requests without
+it and has its transport add it on the way out, to requests for the API's host only: the error of a
+failed request quotes its URL and carries the request, and neither has the key.
 
 The HackerTarget key goes in the `X-API-Key` header (`hackertarget.ApiKeyHeader`), not the query
 string the API also reads it from: a failed request's error quotes its URL, net/http's included, and

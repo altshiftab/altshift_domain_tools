@@ -55,7 +55,10 @@ const (
 	// crawlers found it: a domain whoever runs the service holds a certificate for. It is a method of
 	// its own rather than a kind of reverse IP, because it is not one: a name resolving to an address
 	// is the name's holder pointing at it, and a certificate is the address's operator claiming the
-	// name. Where the two agree, Combined raises the domain, which is the case worth raising.
+	// name. Where it agrees with another method -- the address's reverse DNS, or the reverse-IP
+	// lookup -- Combined raises the domain, which is the case worth raising. The names Shodan copies
+	// from a certificate into the names it knows the address by are the certificate's, not a second
+	// method agreeing with it.
 	MethodCertificate     inference.Method = "certificate"
 	CertificateConfidence                  = inference.ConfidenceWeak
 )
@@ -465,12 +468,14 @@ func reverseDnsDomains(walk *networkWalk, addresses []netip.Addr, names map[neti
 	return found
 }
 
-// shodanSighting is what Shodan's crawlers saw at one address: the names it is known by, and the
-// registrations the certificates its services presented name, each at the lowest port presenting it.
+// shodanSighting is what Shodan's crawlers saw at one address: the names it is known by, the names
+// on the certificates its services presented, and the registrations those name, each at the lowest
+// port presenting it.
 type shodanSighting struct {
-	network      string
-	hostnames    []string
-	certificates map[string]int
+	network          string
+	hostnames        []string
+	certificateNames map[string]struct{}
+	certificates     map[string]int
 }
 
 // shodanDomains reads what Shodan's crawlers saw in the walk's networks: the names each address is
@@ -483,11 +488,14 @@ type shodanSighting struct {
 //
 // An address is judged as the reverse-IP lookup judges one: past the shared-hosting limit, counting
 // its names and its certificates' together, it says nothing about who owns what. Of the names it is
-// known by, the ones its own reverse DNS gives are left to that: Shodan's list holds them too, and
-// one record read twice is not two methods agreeing.
+// known by, the ones its own reverse DNS gives are left to that, and the ones on a certificate it
+// presented to the certificate: Shodan's list holds both, and one record read twice is not two
+// methods agreeing.
 //
-// The key being refused stops the searching, every further search being refused the same way. Any
-// other failure is one network's, and is logged; every search failing is an error.
+// The pages are one budget across the networks, each search charged the pages it asked for, a
+// failed one's among them; what a failed search read before it failed is kept. The key being refused
+// stops the searching, every further search being refused the same way. Any other failure is one
+// network's, and is logged; every search failing is an error.
 func (finder *Finder) shodanDomains(
 	ctx context.Context,
 	walk *networkWalk,
@@ -522,9 +530,15 @@ func (finder *Finder) shodanDomains(
 		searched++
 
 		result, err := finder.shodan.Search(ctx, shodan.NetworkQuery(network), apiKey, budget, fetchOptions...)
+		if result != nil {
+			banners = append(banners, result.Banners...)
+			// A search asks for at least one page, matches or not.
+			budget -= max(result.Pages, 1)
+		}
+
 		if err != nil {
 			err = altshiftErrors.New(fmt.Errorf("shodan search: %w", err), network)
-			if errors.Is(err, shodan.ErrInvalidKey) || ctx.Err() != nil {
+			if errors.Is(err, shodan.ErrRefused) || ctx.Err() != nil {
 				stopErr = err
 
 				break
@@ -534,15 +548,8 @@ func (finder *Finder) shodanDomains(
 
 			continue
 		}
-		if result == nil {
-			continue
-		}
 
-		banners = append(banners, result.Banners...)
-		// A search reads at least one page, matches or not.
-		budget -= max((len(result.Banners)+shodan.PageSize-1)/shodan.PageSize, 1)
-
-		if len(result.Banners) < result.Total {
+		if result != nil && len(result.Banners) < result.Total {
 			slog.WarnContext(
 				ctx,
 				"A network has more services in Shodan than a search reads, so only the first of them were.",
@@ -602,13 +609,19 @@ func (finder *Finder) sightingDomains(
 
 		sighting, ok := sightings[address]
 		if !ok {
-			sighting = &shodanSighting{network: network, certificates: make(map[string]int)}
+			sighting = &shodanSighting{
+				network:          network,
+				certificateNames: make(map[string]struct{}),
+				certificates:     make(map[string]int),
+			}
 			sightings[address] = sighting
 		}
 
-		sighting.hostnames = append(sighting.hostnames, banner.Hostnames...)
+		sighting.hostnames = append(sighting.hostnames, banner.Names()...)
 
 		for _, name := range banner.CertificateNames() {
+			sighting.certificateNames[name] = struct{}{}
+
 			parts := domain_parts.New(name)
 			if parts == nil || parts.RegisteredDomain == "" || parts.TopLevelDomain == "" {
 				continue
@@ -637,10 +650,14 @@ func (finder *Finder) sightingDomains(
 			continue
 		}
 
-		// The names its reverse DNS gives are that method's, and were attributed as it.
+		// The names its reverse DNS gives are that method's, and were attributed as it. The names on a
+		// certificate it presented are the certificate's: Shodan adds them to the names it knows the
+		// address by, so they are no name resolving to it.
 		ownPointers := pointers[address]
 		named := registeredDomainNames(slices.DeleteFunc(slices.Clone(sighting.hostnames), func(name string) bool {
-			return slices.Contains(ownPointers, strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), ".")))
+			_, certified := sighting.certificateNames[name]
+
+			return certified || slices.Contains(ownPointers, name)
 		}))
 
 		slices.Sort(named)
@@ -704,8 +721,9 @@ func (finder *Finder) sightingDomains(
 // stops the walk and is returned as an error, wrapping hackertarget.ErrQuotaExceeded, with what was
 // found before it, and so does the key being refused, wrapping hackertarget.ErrInvalidKey; every
 // reverse-IP lookup failing is an error too, with what reverse DNS found. Shodan refusing its key,
-// wrapping shodan.ErrInvalidKey, or every Shodan search failing, is returned joined with those. A
-// caller recording that a network was searched should not record it on any of these.
+// wrapping shodan.ErrRefused (and shodan.ErrInvalidKey for a key it does not know), or every Shodan
+// search failing, is returned joined with those. A caller recording that a network was searched
+// should not record it on any of these.
 func (finder *Finder) ReverseNetwork(
 	ctx context.Context,
 	network string,
@@ -786,6 +804,16 @@ func (finder *Finder) ReverseNetworks(
 		var sighted []*Domain
 		sighted, shodanErr = finder.shodanDomains(ctx, walk, names, fetchOptions)
 		found = append(found, sighted...)
+	}
+
+	// Cancelled during the searches: the walk goes no further, and the searches that stopped for it
+	// have said so already.
+	if err := ctx.Err(); err != nil {
+		if shodanErr != nil {
+			return Merge(found...), shodanErr
+		}
+
+		return Merge(found...), fmt.Errorf("context err: %w", err)
 	}
 
 	targets := addresses

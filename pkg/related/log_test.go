@@ -5,12 +5,14 @@ import (
 	"encoding/json/v2"
 	"log"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/altshiftab/altshift_domain_tools/pkg/related/related_config"
 	"github.com/altshiftab/altshift_domain_tools/pkg/sources/internetstiftelsen"
+	"github.com/altshiftab/altshift_domain_tools/pkg/sources/shodan"
 	"github.com/altshiftab/utils_go/pkg/log/error_logger"
 )
 
@@ -203,6 +205,50 @@ func TestLogLineShapes(t *testing.T) {
 			message: "A network has more named addresses than the reverse-IP lookup may be asked about, so only the first of them were.",
 			lists:   map[string][]string{"network_range.networks": {"192.0.2.0/29"}},
 			numbers: map[string]float64{"network_range.named_addresses": 3, "network_range.limit": 2},
+		},
+		{
+			name: "a network search out of Shodan pages is logged as an object",
+			run: func(t *testing.T) {
+				stand := &shodanServer{}
+				data := &reverseIpServer{hosts: answered(t, "192.0.2.0/30", "192.0.2.8/30")}
+				finder := data.finder(t, stubPointerResolver{}, append(stand.options(t), related_config.WithMaxShodanPages(1))...)
+				if _, err := finder.ReverseNetworks(t.Context(), []string{"192.0.2.0/30", "192.0.2.8/30"}); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "A network search spent its Shodan pages before reaching all of the network's pieces.",
+			lists:   map[string][]string{"network_range.networks": {"192.0.2.0/30", "192.0.2.8/30"}},
+			numbers: map[string]float64{"network_range.shodan_page_limit": 1},
+		},
+		{
+			name: "a network with more services than a search reads is logged as an object",
+			run: func(t *testing.T) {
+				stand := &shodanServer{answers: map[string]*shodanAnswer{
+					"net:192.0.2.0/30": {banners: []*shodan.Banner{{IpString: "192.0.2.1", Port: 80}}, total: 300},
+				}}
+				data := &reverseIpServer{hosts: answered(t, "192.0.2.0/30")}
+				if _, err := data.finder(t, stubPointerResolver{}, stand.options(t)...).ReverseNetwork(t.Context(), "192.0.2.0/30"); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "A network has more services in Shodan than a search reads, so only the first of them were.",
+			strings: map[string]string{"network_range.network": "192.0.2.0/30"},
+			numbers: map[string]float64{"network_range.shodan_services_read": 1, "network_range.shodan_services": 300},
+		},
+		{
+			name: "a failed Shodan search is logged with the error as an object",
+			run: func(t *testing.T) {
+				stand := &shodanServer{answers: map[string]*shodanAnswer{
+					"net:192.0.2.0/30": {status: http.StatusInternalServerError, body: `{"error": "busy"}`},
+				}}
+				data := &reverseIpServer{hosts: answered(t, "192.0.2.0/30", "192.0.2.8/30")}
+				finder := data.finder(t, stubPointerResolver{}, stand.options(t)...)
+				if _, err := finder.ReverseNetworks(t.Context(), []string{"192.0.2.0/30", "192.0.2.8/30"}); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			},
+			message: "An error occurred when searching Shodan for a network.",
+			texts:   []string{"error.message"},
 		},
 		{
 			// A resolver failing is not an address without a name, and is counted apart from one.
