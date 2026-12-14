@@ -283,8 +283,8 @@ func TestRanges(t *testing.T) {
 		writer.Header().Set("Content-Type", "application/json")
 		body := `{"objects":{"object":[
 			{"attributes":{"attribute":[
-				{"name":"inetnum","value":"193.10.7.0 - 193.10.7.255"},
-				{"name":"netname","value":"SE-SPTIME"},
+				{"name":"inetnum","value":"198.51.100.0 - 198.51.100.255"},
+				{"name":"netname","value":"EXAMPLE-NET"},
 				{"name":"status","value":"ASSIGNED PA"},
 				{"name":"country","value":"SE"}
 			]}}
@@ -294,7 +294,7 @@ func TestRanges(t *testing.T) {
 		}
 	})
 
-	ranges, err := client.Ranges(t.Context(), "BJN1-RIPE")
+	ranges, err := client.Ranges(t.Context(), "EE5-RIPE")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -302,10 +302,10 @@ func TestRanges(t *testing.T) {
 	if len(ranges) != 1 {
 		t.Fatalf("expected one range, got %d", len(ranges))
 	}
-	if !slices.Equal(ranges[0].Networks, []string{"193.10.7.0/24"}) {
+	if !slices.Equal(ranges[0].Networks, []string{"198.51.100.0/24"}) {
 		t.Errorf("expected the range as CIDR, got %v", ranges[0].Networks)
 	}
-	if ranges[0].NetName != "SE-SPTIME" {
+	if ranges[0].NetName != "EXAMPLE-NET" {
 		t.Errorf("expected the registry's name for it, got %+v", ranges[0])
 	}
 
@@ -351,8 +351,8 @@ func TestNetworks(t *testing.T) {
 		expect      []string
 		expectError bool
 	}{
-		{name: "a range that is one prefix", inetnum: "193.10.7.0 - 193.10.7.255", expect: []string{"193.10.7.0/24"}},
-		{name: "a large range", inetnum: "130.237.0.0 - 130.237.255.255", expect: []string{"130.237.0.0/16"}},
+		{name: "a range that is one prefix", inetnum: "198.51.100.0 - 198.51.100.255", expect: []string{"198.51.100.0/24"}},
+		{name: "a large range", inetnum: "198.18.0.0 - 198.18.255.255", expect: []string{"198.18.0.0/16"}},
 		{name: "a single address", inetnum: "10.0.0.0 - 10.0.0.0", expect: []string{"10.0.0.0/32"}},
 		{
 			// The case that makes this more than a string rewrite: an unaligned range needs
@@ -369,8 +369,8 @@ func TestNetworks(t *testing.T) {
 		// which made a party holding v6 space look as though it held none.
 		{
 			name:    "a v6 range",
-			inetnum: "2606:4700:: - 2606:4700:ffff:ffff:ffff:ffff:ffff:ffff",
-			expect:  []string{"2606:4700::/32"},
+			inetnum: "3fff:: - 3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff",
+			expect:  []string{"3fff::/20"},
 		},
 		{name: "not a range at all", inetnum: "nonsense", expectError: true},
 		{name: "the end before the start", inetnum: "10.0.0.6 - 10.0.0.1", expectError: true},
@@ -430,7 +430,7 @@ func TestReverseZonesRipe(t *testing.T) {
 		writer.Header().Set("Content-Type", "application/json")
 		body := `{"objects":{"object":[
 			{"attributes":{"attribute":[
-				{"name":"domain","value":"7.10.193.in-addr.arpa"},
+				{"name":"domain","value":"100.51.198.in-addr.arpa"},
 				{"name":"nserver","value":"ns1.example.com"}
 			]}},
 			{"attributes":{"attribute":[
@@ -449,7 +449,7 @@ func TestReverseZonesRipe(t *testing.T) {
 	}
 
 	// The forward zone names no prefix and is dropped rather than turned into one.
-	if !slices.Equal(prefixes, []string{"193.10.7.0/24"}) {
+	if !slices.Equal(prefixes, []string{"198.51.100.0/24"}) {
 		t.Errorf("expected the delegated block, got %v", prefixes)
 	}
 	if filters := asked["type-filter"]; !slices.Equal(filters, []string{TypeDomain}) {

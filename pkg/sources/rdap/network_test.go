@@ -329,7 +329,7 @@ func newRegistries(t *testing.T, first string) *registries {
 			http.Redirect(writer, request, "/first/ip/192.0.2.128/25", http.StatusSeeOther)
 		case strings.HasPrefix(request.URL.Path, "/first/ip/"), strings.HasPrefix(request.URL.Path, "/second/ip/"):
 			data.asked = append(data.asked, request.URL.Path)
-			if strings.HasSuffix(request.URL.Path, "/192.0.9.0/24") {
+			if strings.HasSuffix(request.URL.Path, "/192.88.99.0/24") {
 				http.NotFound(writer, request)
 
 				return
@@ -369,12 +369,12 @@ func TestNetworkFromTheBootstrap(t *testing.T) {
 	}{
 		// The most specific prefix the list has, and its HTTPS address over the first it lists.
 		{name: "the more specific registry", network: "192.0.2.0/25", asked: "/second/ip/192.0.2.0/25", found: true},
-		{name: "the wider registry", network: "192.0.3.0/24", asked: "/first/ip/192.0.3.0/24", found: true},
+		{name: "the wider registry", network: "192.0.0.0/24", asked: "/first/ip/192.0.0.0/24", found: true},
 		// A range wider than the /24 is not that registry's to answer for, whatever it overlaps.
 		{name: "wider than a listed prefix", network: "192.0.0.0/22", asked: "/first/ip/192.0.0.0/22", found: true},
 		// A registry asked about space another holds redirects, and the redirect is followed.
 		{name: "redirected", network: "192.0.2.128/25", asked: "/first/ip/192.0.2.128/25", found: true},
-		{name: "a registry with no record", network: "192.0.9.0/24", asked: "/first/ip/192.0.9.0/24", found: false},
+		{name: "a registry with no record", network: "192.88.99.0/24", asked: "/first/ip/192.88.99.0/24", found: false},
 		// Space no registry holds is not asked about at all.
 		{name: "no registry", network: "10.0.0.0/8", found: false},
 	}
@@ -426,12 +426,12 @@ func TestNetworkBootstrapRead(t *testing.T) {
 			data := newRegistries(t, testCase.first)
 			client := data.client(t)
 
-			if _, err := client.Network(context.Background(), "192.0.3.0/24"); err == nil {
+			if _, err := client.Network(context.Background(), "192.0.0.0/24"); err == nil {
 				t.Fatalf("%s: expected the first lookup to be an error", testCase.name)
 			}
 
 			for range 2 {
-				if network, err := client.Network(context.Background(), "192.0.3.0/24"); err != nil || network == nil {
+				if network, err := client.Network(context.Background(), "192.0.0.0/24"); err != nil || network == nil {
 					t.Fatalf("%s: expected the second read to answer, got %v, %v", testCase.name, network, err)
 				}
 			}

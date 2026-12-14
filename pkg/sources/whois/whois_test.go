@@ -548,10 +548,10 @@ func TestReverseZones(t *testing.T) {
 nserver:   ns1.example.com
 mnt-by:    EXAMPLE-MNT
 
-domain:    10.193.in-addr.arpa
+domain:    18.198.in-addr.arpa
 nserver:   ns1.example.com
 
-domain:    0.0.a.d.0.0.a.2.ip6.arpa
+domain:    8.b.d.0.1.0.0.2.ip6.arpa
 nserver:   ns1.example.com
 
 domain:    example.com
@@ -566,7 +566,7 @@ nserver:   ns1.example.com
 
 	// A forward zone is an object of the same type and names no prefix, so it is dropped rather
 	// than turned into one.
-	if !slices.Equal(prefixes, []string{"193.10.0.0/16", "2a00:da00::/32", "8.8.8.0/24"}) {
+	if !slices.Equal(prefixes, []string{"198.18.0.0/16", "2001:db8::/32", "8.8.8.0/24"}) {
 		t.Errorf("expected the delegated blocks, got %v", prefixes)
 	}
 

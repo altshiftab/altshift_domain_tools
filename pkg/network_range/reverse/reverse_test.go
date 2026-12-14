@@ -82,27 +82,27 @@ func TestNetworks(t *testing.T) {
 	resolver := &stubResolver{
 		// Delegated at a /16, so the /24 and the /32 below it answer with nothing.
 		nameServers: map[string][]string{
-			"0.198.in-addr.arpa": {"ns1.example.com.", "ns2.example.com."},
+			"18.198.in-addr.arpa": {"ns1.example.com.", "ns2.example.com."},
 		},
 	}
 
 	ranges, err := Networks(
 		t.Context(),
 		"example.com",
-		[]netip.Addr{netip.MustParseAddr("198.0.2.5")},
+		[]netip.Addr{netip.MustParseAddr("198.18.2.5")},
 		resolver,
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if !slices.Equal(networksOf(ranges), []string{"198.0.0.0/16"}) {
+	if !slices.Equal(networksOf(ranges), []string{"198.18.0.0/16"}) {
 		t.Fatalf("expected the delegated block, got %v", networksOf(ranges))
 	}
 
 	// The zone and what answered for it, which is what lets an operator check the reasoning.
 	via := ranges[0].Inferences[0].Via
-	if len(via) == 0 || via[0] != "0.198.in-addr.arpa" {
+	if len(via) == 0 || via[0] != "18.198.in-addr.arpa" {
 		t.Errorf("expected the zone named, got %v", via)
 	}
 	if !slices.Contains(via, "ns1.example.com") {
@@ -111,7 +111,7 @@ func TestNetworks(t *testing.T) {
 
 	// It climbed rather than guessing: the /32 and the /24 were asked for first.
 	asked := resolver.queries()
-	if !slices.Equal(asked, []string{"5.2.0.198.in-addr.arpa", "2.0.198.in-addr.arpa", "0.198.in-addr.arpa"}) {
+	if !slices.Equal(asked, []string{"5.2.18.198.in-addr.arpa", "2.18.198.in-addr.arpa", "18.198.in-addr.arpa"}) {
 		t.Errorf("expected the walk to climb, got %v", asked)
 	}
 }

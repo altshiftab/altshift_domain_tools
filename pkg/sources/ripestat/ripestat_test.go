@@ -54,21 +54,21 @@ func TestRoas(t *testing.T) {
 	client := serverClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		asked = request.URL.Query()
 		write(t, writer, `{"data":{"roas":[
-			{"asn":"13335","prefix":"1.1.1.0/24","maxLength":24,"ta":"APNIC RPKI Root"},
-			{"asn":"13335","prefix":"2606:4700::/32","maxLength":48,"ta":"ARIN RPKI Root"},
-			{"asn":"13335","prefix":"1.1.1.0/24","maxLength":24,"ta":"APNIC RPKI Root"},
+			{"asn":"64500","prefix":"192.0.2.0/24","maxLength":24,"ta":"APNIC RPKI Root"},
+			{"asn":"64500","prefix":"2001:db8::/32","maxLength":48,"ta":"ARIN RPKI Root"},
+			{"asn":"64500","prefix":"192.0.2.0/24","maxLength":24,"ta":"APNIC RPKI Root"},
 			{"asn":"64500","prefix":"192.0.2.0/24","maxLength":24,"ta":"Someone Else"}
 		]}}`)
 	})
 
-	roas, err := client.Roas(t.Context(), "AS13335")
+	roas, err := client.Roas(t.Context(), "AS64500")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	// The one prefix once, and the other network's not at all: the service answers about what was
 	// asked for, and a caller reading these alongside another network's should not have to trust it.
-	if !slices.Equal(Prefixes(roas), []string{"1.1.1.0/24", "2606:4700::/32"}) {
+	if !slices.Equal(Prefixes(roas), []string{"192.0.2.0/24", "2001:db8::/32"}) {
 		t.Fatalf("expected the network's own authorisations, got %v", Prefixes(roas))
 	}
 
@@ -77,7 +77,7 @@ func TestRoas(t *testing.T) {
 	}
 
 	// The number is written the one way whatever a caller passed.
-	if resource := asked.Get("resource"); resource != "AS13335" {
+	if resource := asked.Get("resource"); resource != "AS64500" {
 		t.Errorf("expected the number normalised, got %q", resource)
 	}
 	// The service asks callers to identify themselves and answers one that does more generously.
@@ -93,20 +93,20 @@ func TestAnnouncedPrefixes(t *testing.T) {
 
 	client := serverClient(t, func(writer http.ResponseWriter, _ *http.Request) {
 		write(t, writer, `{"data":{"prefixes":[
-			{"prefix":"104.16.0.0/12"},
-			{"prefix":"2606:4700::/32"},
-			{"prefix":"104.16.0.0/12"},
+			{"prefix":"198.18.0.0/15"},
+			{"prefix":"2001:db8::/32"},
+			{"prefix":"198.18.0.0/15"},
 			{"prefix":"not a prefix"}
 		]}}`)
 	})
 
-	prefixes, err := client.AnnouncedPrefixes(t.Context(), "13335")
+	prefixes, err := client.AnnouncedPrefixes(t.Context(), "64500")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	// Sorted and deduplicated, and what does not read as a prefix is dropped rather than passed on.
-	if !slices.Equal(prefixes, []string{"104.16.0.0/12", "2606:4700::/32"}) {
+	if !slices.Equal(prefixes, []string{"198.18.0.0/15", "2001:db8::/32"}) {
 		t.Errorf("expected the prefixes read, got %v", prefixes)
 	}
 }
@@ -124,7 +124,7 @@ func TestBounds(t *testing.T) {
 				for index := range 10 {
 					roas = append(
 						roas,
-						fmt.Sprintf(`{"asn":"13335","prefix":"10.%d.0.0/16","maxLength":16}`, index),
+						fmt.Sprintf(`{"asn":"64500","prefix":"10.%d.0.0/16","maxLength":16}`, index),
 					)
 				}
 				write(t, writer, `{"data":{"roas":[`+strings.Join(roas, ",")+`]}}`)
@@ -141,7 +141,7 @@ func TestBounds(t *testing.T) {
 		ripestat_config.WithMaxPrefixes(3),
 	)
 
-	roas, err := client.Roas(t.Context(), "AS13335")
+	roas, err := client.Roas(t.Context(), "AS64500")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestBounds(t *testing.T) {
 		t.Errorf("expected the bound to hold, got %d", len(roas))
 	}
 
-	prefixes, err := client.AnnouncedPrefixes(t.Context(), "AS13335")
+	prefixes, err := client.AnnouncedPrefixes(t.Context(), "AS64500")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -165,12 +165,12 @@ func TestEmptyAnswers(t *testing.T) {
 		write(t, writer, `{}`)
 	})
 
-	roas, err := client.Roas(t.Context(), "AS13335")
+	roas, err := client.Roas(t.Context(), "AS64500")
 	if err != nil || len(roas) != 0 {
 		t.Errorf("expected nothing, got %v and %v", roas, err)
 	}
 
-	prefixes, err := client.AnnouncedPrefixes(t.Context(), "AS13335")
+	prefixes, err := client.AnnouncedPrefixes(t.Context(), "AS64500")
 	if err != nil || len(prefixes) != 0 {
 		t.Errorf("expected nothing, got %v and %v", prefixes, err)
 	}
@@ -180,10 +180,10 @@ func TestArgumentChecks(t *testing.T) {
 	t.Parallel()
 
 	var nilClient *Client
-	if _, err := nilClient.Roas(t.Context(), "AS13335"); err == nil {
+	if _, err := nilClient.Roas(t.Context(), "AS64500"); err == nil {
 		t.Error("expected a nil client to be an error")
 	}
-	if _, err := nilClient.AnnouncedPrefixes(t.Context(), "AS13335"); err == nil {
+	if _, err := nilClient.AnnouncedPrefixes(t.Context(), "AS64500"); err == nil {
 		t.Error("expected a nil client to be an error")
 	}
 

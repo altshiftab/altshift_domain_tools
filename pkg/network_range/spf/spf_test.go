@@ -112,8 +112,8 @@ func TestNetworksDoesNotFollowSomeoneElsesPolicy(t *testing.T) {
 
 	stub := &stubResolver{
 		records: map[string][]string{
-			"example.com":     {"v=spf1 ip4:192.0.2.0/24 include:_spf.google.com ~all"},
-			"_spf.google.com": {"v=spf1 ip4:8.8.0.0/16 ip4:35.190.0.0/17 ~all"},
+			"example.com":     {"v=spf1 ip4:192.0.2.0/24 include:_spf.provider.example ~all"},
+			"_spf.provider.example": {"v=spf1 ip4:198.18.0.0/15 ip4:100.64.0.0/10 ~all"},
 		},
 	}
 
@@ -125,7 +125,7 @@ func TestNetworksDoesNotFollowSomeoneElsesPolicy(t *testing.T) {
 	if !slices.Equal(networksOf(ranges), []string{"192.0.2.0/24"}) {
 		t.Errorf("expected the provider's space to be left alone, got %v", networksOf(ranges))
 	}
-	if stub.lookedAt("_spf.google.com") {
+	if stub.lookedAt("_spf.provider.example") {
 		t.Error("expected the provider's record not even to be read")
 	}
 }

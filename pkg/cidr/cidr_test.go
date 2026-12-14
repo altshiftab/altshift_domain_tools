@@ -19,8 +19,8 @@ func TestCoverText(t *testing.T) {
 		expect      []string
 		expectError bool
 	}{
-		{name: "a range that is one prefix", first: "193.10.7.0", last: "193.10.7.255", expect: []string{"193.10.7.0/24"}},
-		{name: "a large range", first: "130.237.0.0", last: "130.237.255.255", expect: []string{"130.237.0.0/16"}},
+		{name: "a range that is one prefix", first: "198.51.100.0", last: "198.51.100.255", expect: []string{"198.51.100.0/24"}},
+		{name: "a large range", first: "198.18.0.0", last: "198.18.255.255", expect: []string{"198.18.0.0/16"}},
 		{name: "a single address", first: "10.0.0.0", last: "10.0.0.0", expect: []string{"10.0.0.0/32"}},
 		{
 			// The case that makes this more than a string rewrite: an unaligned range needs several
@@ -44,9 +44,9 @@ func TestCoverText(t *testing.T) {
 			// A v6 allocation is written the same way, and is worth as much: the registries hand out
 			// a great deal of v6 space, and dropping it would make a party look smaller than it is.
 			name:   "a v6 allocation",
-			first:  "2606:4700::",
-			last:   "2606:4700:ffff:ffff:ffff:ffff:ffff:ffff",
-			expect: []string{"2606:4700::/32"},
+			first:  "2001:db8::",
+			last:   "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff",
+			expect: []string{"2001:db8::/32"},
 		},
 		{
 			name:   "an unaligned v6 range",
@@ -246,16 +246,16 @@ func TestFromReverseZone(t *testing.T) {
 	}{
 		{name: "a delegated /24", zone: "8.8.8.in-addr.arpa", expect: "8.8.8.0/24"},
 		// The boundary is whatever the holder took, which is a /16 as readily as a /24.
-		{name: "a delegated /16", zone: "10.193.in-addr.arpa", expect: "193.10.0.0/16"},
+		{name: "a delegated /16", zone: "18.198.in-addr.arpa", expect: "198.18.0.0/16"},
 		{name: "a delegated /8", zone: "193.in-addr.arpa", expect: "193.0.0.0/8"},
-		{name: "a single address", zone: "1.7.10.193.in-addr.arpa", expect: "193.10.7.1/32"},
+		{name: "a single address", zone: "1.100.51.198.in-addr.arpa", expect: "198.51.100.1/32"},
 		{name: "a trailing dot", zone: "8.8.8.in-addr.arpa.", expect: "8.8.8.0/24"},
 		{name: "upper case", zone: "8.8.8.IN-ADDR.ARPA", expect: "8.8.8.0/24"},
-		{name: "a v6 zone", zone: "0.0.a.d.0.0.a.2.ip6.arpa", expect: "2a00:da00::/32"},
+		{name: "a v6 zone", zone: "8.b.d.0.1.0.0.2.ip6.arpa", expect: "2001:db8::/32"},
 		{
 			name:   "a v6 /48",
-			zone:   "0.0.0.0.0.0.7.4.6.0.6.2.ip6.arpa",
-			expect: "2606:4700::/48",
+			zone:   "1.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa",
+			expect: "2001:db8:1::/48",
 		},
 		// A classless delegation names a range of addresses rather than a block, so it names no
 		// prefix of its own.
@@ -297,8 +297,8 @@ func TestReverseZoneRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	for _, prefix := range []string{
-		"8.8.8.0/24", "193.10.0.0/16", "10.0.0.0/8", "203.0.113.9/32",
-		"2606:4700::/32", "2a00:da00::/48", "2001:db8::/64",
+		"8.8.8.0/24", "198.18.0.0/16", "10.0.0.0/8", "203.0.113.9/32",
+		"2001:db8::/32", "2001:db8:1::/48", "2001:db8::/64",
 	} {
 		zone, err := ReverseZone(netip.MustParsePrefix(prefix))
 		if err != nil {
