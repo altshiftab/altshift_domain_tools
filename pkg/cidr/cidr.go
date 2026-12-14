@@ -5,7 +5,7 @@
 // many prefixes it takes to cover the range exactly, rather than the one prefix that would have to
 // be too large -- which would attribute addresses the party does not hold.
 //
-// Both ends of a range are addresses like any other. A registry writing 104.16.0.0 - 104.31.255.255
+// Both ends of a range are addresses like any other. A registry writing 198.51.100.0 - 198.51.100.255
 // is stating the extent of what a party holds, not an addressing plan, so neither end is a network
 // or a broadcast address and neither is trimmed: whether the lowest and highest address of a subnet
 // can be assigned to a host is a matter of how the holder configures it -- a /31 link uses both of
